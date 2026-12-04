@@ -1,6 +1,7 @@
 package com.voiceguard.ingest;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,7 +39,13 @@ public final class JsonlCallIngestor {
 
     private static final ObjectMapper STRICT_READER = JsonMapper.builder()
             .configure(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, true)
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .build();
+
+    private static final Comparator<OffsetDateTime> EARLIEST_TIMESTAMP_ORDER = Comparator
+            .comparing(OffsetDateTime::toInstant)
+            .thenComparing(od -> od.getOffset().getTotalSeconds())
+            .thenComparing(OffsetDateTime::toString);
 
     private static final Comparator<IngestedCall> ACCEPTED_ORDER = Comparator
             .comparing((IngestedCall ic) -> ic.call().borrowerId())
@@ -86,6 +93,7 @@ public final class JsonlCallIngestor {
 
         List<QuarantinedRecord> quarantined = new ArrayList<>();
         Map<String, List<ParsedCandidate>> candidatesByCallId = new TreeMap<>();
+        Map<String, ConflictAccumulator> conflictsByBorrower = new TreeMap<>();
 
         long lineNumber = 0;
         for (String rawLine : lines) {
@@ -96,7 +104,13 @@ public final class JsonlCallIngestor {
             String lineHash = CanonicalHasher.sha256Hex(rawLine);
             ParseResult parsed = parseLine(lineNumber, rawLine, lineHash);
             if (parsed.quarantined() != null) {
-                quarantined.add(parsed.quarantined());
+                QuarantinedRecord q = parsed.quarantined();
+                quarantined.add(q);
+                if (parsed.readableBorrowerId() != null) {
+                    conflictsByBorrower
+                            .computeIfAbsent(parsed.readableBorrowerId(), ConflictAccumulator::new)
+                            .record(q.verdictKey(), parsed.readableStartedAt());
+                }
             } else {
                 ParsedCandidate candidate = parsed.candidate();
                 candidatesByCallId
@@ -107,21 +121,40 @@ public final class JsonlCallIngestor {
 
         List<IngestedCall> acceptedCalls = new ArrayList<>();
         Map<String, CallVerdict> verdictsByKey = new TreeMap<>();
-        Map<String, ConflictAccumulator> conflictsByBorrower = new TreeMap<>();
         int duplicateCount = 0;
 
-        for (QuarantinedRecord q : quarantined) {
-            verdictsByKey.computeIfAbsent(
-                    q.verdictKey(),
-                    key -> quarantineVerdict(key, q.callId(), null, null, policyVersion, q.lineHash(), q.detail())
-            );
-        }
-
         Set<String> quarantinedCallIds = new TreeSet<>();
+        Map<String, List<QuarantinedRecord>> quarantinedByKey = new TreeMap<>();
         for (QuarantinedRecord q : quarantined) {
             if (q.callId() != null && !q.callId().isBlank()) {
                 quarantinedCallIds.add(q.callId());
             }
+            quarantinedByKey.computeIfAbsent(q.verdictKey(), ignored -> new ArrayList<>()).add(q);
+        }
+
+        for (Map.Entry<String, List<QuarantinedRecord>> entry : quarantinedByKey.entrySet()) {
+            String key = entry.getKey();
+            List<QuarantinedRecord> group = entry.getValue();
+            Set<String> distinctLineHashes = new TreeSet<>();
+            Set<String> distinctDetails = new TreeSet<>();
+            for (QuarantinedRecord q : group) {
+                distinctLineHashes.add(q.lineHash());
+                distinctDetails.add(q.detail());
+            }
+            String contentHash = distinctLineHashes.size() == 1 ? distinctLineHashes.iterator().next() : null;
+            String callId = group.getFirst().callId();
+            verdictsByKey.put(
+                    key,
+                    quarantineVerdict(
+                            key,
+                            callId,
+                            null,
+                            null,
+                            policyVersion,
+                            contentHash,
+                            List.copyOf(distinctDetails)
+                    )
+            );
         }
 
         for (Map.Entry<String, List<ParsedCandidate>> entry : candidatesByCallId.entrySet()) {
@@ -167,7 +200,7 @@ public final class JsonlCallIngestor {
                                 verdictLender,
                                 policyVersion,
                                 null,
-                                "Conflicting or invalid versions detected for call_id: " + callId
+                                List.of("Conflicting or invalid versions detected for call_id: " + callId)
                         )
                 );
             }
@@ -197,7 +230,7 @@ public final class JsonlCallIngestor {
             String lenderId,
             String policyVersion,
             String contentHash,
-            String reason) {
+            List<String> reasons) {
         return new CallVerdict(
                 key,
                 callId,
@@ -207,7 +240,7 @@ public final class JsonlCallIngestor {
                 VerdictOutcome.REVIEW,
                 List.of(),
                 contentHash,
-                List.of(reason)
+                reasons
         );
     }
 
@@ -220,7 +253,7 @@ public final class JsonlCallIngestor {
                     lineNumber, rawLine, null, lineHash,
                     QuarantineReason.MALFORMED_JSON,
                     "Malformed JSON: " + e.getOriginalMessage()
-            ));
+            ), null, null);
         }
 
         if (root == null || !root.isObject()) {
@@ -228,10 +261,12 @@ public final class JsonlCallIngestor {
                     lineNumber, rawLine, null, lineHash,
                     QuarantineReason.SCHEMA_VIOLATION,
                     "Top-level JSON value must be an object"
-            ));
+            ), null, null);
         }
 
-        String readableCallId = extractReadableCallId(root);
+        String readableCallId = extractReadableNonBlankString(root, "call_id");
+        String readableBorrowerId = extractReadableNonBlankString(root, "borrower_id");
+        OffsetDateTime readableStartedAt = tryParseTimestamp(root, "started_at");
         try {
             Call call = buildValidatedCall(root);
             String contentHash = CanonicalHasher.hashCall(call);
@@ -239,16 +274,28 @@ public final class JsonlCallIngestor {
         } catch (ValidationException e) {
             return ParseResult.quarantine(new QuarantinedRecord(
                     lineNumber, rawLine, readableCallId, lineHash, e.reason, e.getMessage()
-            ));
+            ), readableBorrowerId, readableStartedAt);
         }
     }
 
-    private static String extractReadableCallId(JsonNode root) {
-        JsonNode node = root.get("call_id");
+    private static String extractReadableNonBlankString(JsonNode root, String field) {
+        JsonNode node = root.get(field);
         if (node != null && node.isTextual() && !node.asText().isBlank()) {
             return node.asText();
         }
         return null;
+    }
+
+    private static OffsetDateTime tryParseTimestamp(JsonNode root, String field) {
+        JsonNode node = root.get(field);
+        if (node == null || !node.isTextual() || node.asText().isBlank()) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(node.asText());
+        } catch (DateTimeParseException e) {
+            return null;
+        }
     }
 
     private static Call buildValidatedCall(JsonNode root) {
@@ -471,13 +518,20 @@ public final class JsonlCallIngestor {
             String contentHash) {
     }
 
-    private record ParseResult(ParsedCandidate candidate, QuarantinedRecord quarantined) {
+    private record ParseResult(
+            ParsedCandidate candidate,
+            QuarantinedRecord quarantined,
+            String readableBorrowerId,
+            OffsetDateTime readableStartedAt) {
         static ParseResult valid(ParsedCandidate candidate) {
-            return new ParseResult(candidate, null);
+            return new ParseResult(candidate, null, null, null);
         }
 
-        static ParseResult quarantine(QuarantinedRecord record) {
-            return new ParseResult(null, record);
+        static ParseResult quarantine(
+                QuarantinedRecord record,
+                String readableBorrowerId,
+                OffsetDateTime readableStartedAt) {
+            return new ParseResult(null, record, readableBorrowerId, readableStartedAt);
         }
     }
 
@@ -485,6 +539,7 @@ public final class JsonlCallIngestor {
         private final String borrowerId;
         private final Set<String> callIds = new TreeSet<>();
         private OffsetDateTime earliestStartedAt;
+        private boolean timestampUnreadable;
 
         ConflictAccumulator(String borrowerId) {
             this.borrowerId = borrowerId;
@@ -492,7 +547,15 @@ public final class JsonlCallIngestor {
 
         void record(String callId, OffsetDateTime startedAt) {
             callIds.add(callId);
-            if (earliestStartedAt == null || startedAt.isBefore(earliestStartedAt)) {
+            if (startedAt == null) {
+                timestampUnreadable = true;
+                earliestStartedAt = null;
+                return;
+            }
+            if (timestampUnreadable) {
+                return;
+            }
+            if (earliestStartedAt == null || EARLIEST_TIMESTAMP_ORDER.compare(startedAt, earliestStartedAt) < 0) {
                 earliestStartedAt = startedAt;
             }
         }

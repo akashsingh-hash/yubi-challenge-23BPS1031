@@ -7,8 +7,11 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Tracks a borrower affected by conflicting content hashes for the same {@code call_id},
+ * Tracks a borrower affected by conflicting or quarantined records,
  * so later calls for that borrower can be marked REVIEW unless already FAIL.
+ * <p>
+ * {@code earliestStartedAt} is {@code null} if any quarantined record for this borrower
+ * had an unreadable timestamp, meaning the conflict window is unbounded (all calls affected).
  */
 public record BorrowerConflict(
         String borrowerId,
@@ -19,7 +22,6 @@ public record BorrowerConflict(
         if (borrowerId == null || borrowerId.isBlank()) {
             throw new IllegalArgumentException("borrowerId must not be blank");
         }
-        Objects.requireNonNull(earliestStartedAt, "earliestStartedAt must not be null");
         conflictedCallIds = DefensiveCopies.copyList(conflictedCallIds, "conflictedCallIds");
         if (conflictedCallIds.isEmpty()) {
             throw new IllegalArgumentException("conflictedCallIds must not be empty");

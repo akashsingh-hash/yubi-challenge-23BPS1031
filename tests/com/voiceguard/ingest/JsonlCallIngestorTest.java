@@ -242,6 +242,83 @@ class JsonlCallIngestorTest {
         }
     }
 
+    @Test
+    void twoDifferentMalformedLinesWithSameCallIdProduceIdenticalVerdictInEitherOrder() {
+        String malA = """
+                {"call_id": "c-mal-same", "borrower_id": "b-1", "lender_id": "l-1", "started_at": "2026-12-04T10:00:00+05:30", "turns": [{"index": 0, "speaker": "ROBOT", "text": "Hi"}], "tool_calls": []}
+                """.trim();
+        String malB = """
+                {"call_id": "c-mal-same", "borrower_id": "b-1", "lender_id": "l-1", "started_at": "2026-12-04T10:00:00+05:30", "turns": [], "tool_calls": [{"after_turn": -1, "name": "lookup", "arguments": {}, "result": {}, "status": "PENDING"}]}
+                """.trim();
+
+        IngestionBatch forward = ingestor.ingestLines(List.of(malA, malB), POLICY_VERSION);
+        IngestionBatch reversed = ingestor.ingestLines(List.of(malB, malA), POLICY_VERSION);
+
+        assertEquals(forward.quarantinedVerdicts(), reversed.quarantinedVerdicts());
+        assertEquals(1, forward.quarantinedVerdicts().size());
+        assertEquals("c-mal-same", forward.quarantinedVerdicts().getFirst().key());
+        assertEquals(VerdictOutcome.REVIEW, forward.quarantinedVerdicts().getFirst().outcome());
+    }
+
+    @Test
+    void duplicateJsonKeysAreQuarantined() {
+        String dupTopLevel = """
+                {"call_id": "c-dup-1", "call_id": "c-dup-2", "borrower_id": "b-1", "lender_id": "l-1", "started_at": "2026-12-04T10:00:00+05:30", "turns": [], "tool_calls": []}
+                """.trim();
+        String dupNested = """
+                {"call_id": "c-dup-nested", "borrower_id": "b-1", "lender_id": "l-1", "started_at": "2026-12-04T10:00:00+05:30", "turns": [], "tool_calls": [{"after_turn": -1, "name": "lookup", "arguments": {"x": 1, "x": 2}, "result": {}, "status": "SUCCESS"}]}
+                """.trim();
+
+        IngestionBatch batch = ingestor.ingestLines(List.of(dupTopLevel, dupNested), POLICY_VERSION);
+
+        assertTrue(batch.acceptedCalls().isEmpty());
+        assertEquals(2, batch.quarantined().size());
+        assertEquals(2, batch.quarantinedVerdicts().size());
+        assertTrue(batch.quarantinedVerdicts().stream().allMatch(v -> v.outcome() == VerdictOutcome.REVIEW));
+    }
+
+    @Test
+    void quarantinedLineWithReadableBorrowerIdRecordsBorrowerConflict() {
+        String badEnumWithTimestamp = """
+                {"call_id": "c-q1", "borrower_id": "bor-q1", "lender_id": "l-1", "started_at": "2026-12-04T10:00:00+05:30", "turns": [{"index": 0, "speaker": "ROBOT", "text": "Hi"}], "tool_calls": []}
+                """.trim();
+        String badTimestampWithBorrower = """
+                {"call_id": "c-q2", "borrower_id": "bor-q2", "lender_id": "l-1", "started_at": "not-a-timestamp", "turns": [], "tool_calls": []}
+                """.trim();
+
+        IngestionBatch batch = ingestor.ingestLines(
+                List.of(badEnumWithTimestamp, badTimestampWithBorrower),
+                POLICY_VERSION
+        );
+
+        assertTrue(batch.conflictsByBorrower().containsKey("bor-q1"));
+        BorrowerConflict q1Conflict = batch.conflictsByBorrower().get("bor-q1");
+        assertEquals(OffsetDateTime.parse("2026-12-04T10:00:00+05:30"), q1Conflict.earliestStartedAt());
+        assertEquals(List.of("c-q1"), q1Conflict.conflictedCallIds());
+
+        assertTrue(batch.conflictsByBorrower().containsKey("bor-q2"));
+        BorrowerConflict q2Conflict = batch.conflictsByBorrower().get("bor-q2");
+        assertNull(q2Conflict.earliestStartedAt());
+        assertEquals(List.of("c-q2"), q2Conflict.conflictedCallIds());
+    }
+
+    @Test
+    void earliestStartedAtIsOrderIndependentWhenInstantsTieAcrossDifferentOffsets() {
+        String v1 = validCallJson(
+                "c-tie", "bor-tie", "len-1", "Asia/Kolkata",
+                "2026-12-04T10:00:00+05:30", null
+        );
+        String v2 = validCallJson(
+                "c-tie", "bor-tie", "len-1", "Asia/Kolkata",
+                "2026-12-04T04:30:00Z", null
+        );
+
+        IngestionBatch forward = ingestor.ingestLines(List.of(v1, v2), POLICY_VERSION);
+        IngestionBatch reversed = ingestor.ingestLines(List.of(v2, v1), POLICY_VERSION);
+
+        assertEquals(forward.conflictsByBorrower(), reversed.conflictsByBorrower());
+    }
+
     private static List<String> stripLineNumbers(List<QuarantinedRecord> records) {
         return records.stream()
                 .map(q -> q.verdictKey() + "|" + q.lineHash() + "|" + q.reason() + "|" + q.detail())
