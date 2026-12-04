@@ -76,19 +76,38 @@ class DomainRecordTest {
         List<String> idTools = new ArrayList<>(List.of("verify_identity"));
         List<String> optOutTools = new ArrayList<>(List.of("record_opt_out"));
         List<String> cbTools = new ArrayList<>(List.of("schedule_callback"));
+        List<String> lenderAliases = new ArrayList<>(List.of("Yubi Finance"));
+        Map<String, List<String>> lenderNames = new HashMap<>();
+        lenderNames.put("lender-1", lenderAliases);
+        List<String> debtPhrases = new ArrayList<>(List.of("overdue"));
         Policy policy = new Policy(
                 "v1",
                 LocalTime.of(8, 0),
                 LocalTime.of(19, 0),
+                2,
                 idTools,
                 optOutTools,
                 cbTools,
                 true,
                 true,
-                true
+                true,
+                lenderNames,
+                debtPhrases,
+                List.of("pay now"),
+                List.of("automated"),
+                List.of("recorded"),
+                List.of("stop calling"),
+                List.of("don't stop calling"),
+                List.of("call later")
         );
         idTools.add("hacked");
+        lenderAliases.add("Fake Lender");
+        lenderNames.put("lender-2", List.of("Evil"));
+        debtPhrases.add("injected");
         assertEquals(List.of("verify_identity"), policy.identityVerificationTools());
+        assertEquals(List.of("Yubi Finance"), policy.lenderNames().get("lender-1"));
+        assertFalse(policy.lenderNames().containsKey("lender-2"));
+        assertEquals(List.of("overdue"), policy.debtDetailPhrases());
 
         List<ConsentWindow> windows = new ArrayList<>();
         windows.add(new ConsentWindow(
@@ -99,6 +118,7 @@ class DomainRecordTest {
         BorrowerState state = new BorrowerState(
                 new BorrowerLenderKey("b-1", "l-1"),
                 false,
+                null,
                 null,
                 null,
                 windows

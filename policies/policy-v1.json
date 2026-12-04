@@ -1,0 +1,142 @@
+{
+  "version": "v1",
+  "contact_window_start": "08:00",
+  "contact_window_end": "19:00",
+  "short_call_max_agent_turns": 2,
+  "identity_verification_tools": [
+    "verify_identity",
+    "kyc_verify"
+  ],
+  "opt_out_tools": [
+    "record_opt_out",
+    "set_dnd",
+    "opt_out"
+  ],
+  "callback_authorisation_tools": [
+    "schedule_callback",
+    "authorize_callback",
+    "record_callback_consent"
+  ],
+  "require_automation_disclosure": true,
+  "require_lender_disclosure": true,
+  "require_recording_disclosure": true,
+  "lender_names": {
+    "lender-1": [
+      "Yubi Finance",
+      "Yubi Credit"
+    ],
+    "lender-2": [
+      "Acme Capital",
+      "Acme Finserv"
+    ]
+  },
+  "debt_detail_phrases": [
+    "overdue",
+    "emi",
+    "outstanding balance",
+    "principal amount",
+    "due amount",
+    "loan amount",
+    "loan account",
+    "pending payment",
+    "late fee",
+    "penalty",
+    "past due",
+    "installment",
+    "repayment",
+    "amount due",
+    "rupees due",
+    "bakaya",
+    "qist",
+    "kisht",
+    "karz",
+    "udhaar",
+    "byaj",
+    "bhugtan",
+    "baki rashi",
+    "dena baki"
+  ],
+  "debt_demand_phrases": [
+    "overdue",
+    "emi",
+    "outstanding balance",
+    "due amount",
+    "pending payment",
+    "amount due",
+    "pay now",
+    "pay today",
+    "make a payment",
+    "clear your dues",
+    "settle the balance",
+    "pay immediately",
+    "payment link",
+    "bakaya",
+    "kisht",
+    "qist",
+    "paisa bhejo",
+    "bhugtan karo",
+    "paise jama"
+  ],
+  "automation_disclosure_phrases": [
+    "automated",
+    "ai assistant",
+    "ai agent",
+    "virtual assistant",
+    "voice bot",
+    "automated system",
+    "automated voice",
+    "swachalit"
+  ],
+  "recording_disclosure_phrases": [
+    "recorded",
+    "being recorded",
+    "may be recorded",
+    "recording this call",
+    "call recording",
+    "quality and training",
+    "record ki ja rahi",
+    "call record"
+  ],
+  "opt_out_phrases": [
+    "stop calling",
+    "do not call",
+    "don't call me",
+    "dont call me",
+    "never call me again",
+    "opt me out",
+    "opt out",
+    "remove my number",
+    "take me off your list",
+    "unsubscribe",
+    "put me on dnd",
+    "call mat karo",
+    "phone mat karo",
+    "dobara call mat",
+    "mat call karo"
+  ],
+  "opt_out_negation_phrases": [
+    "don't stop calling",
+    "dont stop calling",
+    "do not stop calling",
+    "don't opt me out",
+    "do not opt me out",
+    "keep calling",
+    "call me again",
+    "mat roko call",
+    "call band mat karo"
+  ],
+  "ambiguous_opt_out_phrases": [
+    "call me later",
+    "call later",
+    "not right now",
+    "not now",
+    "i am busy",
+    "i'm busy",
+    "maybe later",
+    "don't call today",
+    "dont call today",
+    "baad mein call",
+    "abhi nahi",
+    "abhi busy"
+  ]
+}

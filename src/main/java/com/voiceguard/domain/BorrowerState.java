@@ -10,6 +10,7 @@ import java.util.Objects;
 public record BorrowerState(
         BorrowerLenderKey key,
         boolean optedOut,
+        OffsetDateTime optOutCallStartedAt,
         OffsetDateTime optedOutAt,
         String optOutCallId,
         List<ConsentWindow> callbackAuthorisations) {
@@ -20,6 +21,6 @@ public record BorrowerState(
     }
 
     public static BorrowerState empty(BorrowerLenderKey key) {
-        return new BorrowerState(key, false, null, null, List.of());
+        return new BorrowerState(key, false, null, null, null, List.of());
     }
 }
