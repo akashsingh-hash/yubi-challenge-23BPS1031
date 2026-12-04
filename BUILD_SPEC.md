@@ -13,24 +13,25 @@ VoiceGuard audits debt-collection voice-agent calls. It checks what the agent **
 5. **Honest uncertainty:** low-confidence cases go to REVIEW; report violation rates with Wilson intervals.
 
 ## 3. Stack
-Java 21, Spring Boot, Maven (pinned versions), JUnit 5, jqwik for property tests, H2 file mode, static HTML report, Docker with base image pinned by digest. No Kafka. No API key needed for `make run`.
+Plain Java 21 + Maven (pinned versions, `maven.compiler.release=21`, no Spring Boot, no Lombok), Jackson, JUnit 5, jqwik 1.9.2, in-memory state and JSONL output in P0 (no H2 in P0), static HTML report, Docker with JDK 21 base image pinned by digest. No Kafka. No API key needed for `make run`.
 
 ## 4. Pipeline
-JSONL calls -> validate (bad input to quarantine) -> idempotent dedup (call_id + content hash) -> partition by borrower_id -> order by start time -> deterministic rules -> contextual detector (interface; offline default) -> verdict -> hash-chained audit log -> HTML report.
+JSONL calls -> validate (bad input / unknown enum values to quarantine) -> canonical content hash (sorted keys) & idempotent dedup (`call_id` + content hash; conflicting hashes for same `call_id` quarantine all versions, emit `REVIEW`, do not update borrower state, and mark that borrower's later calls `REVIEW` unless already `FAIL`) -> partition by borrower_id -> order by start time -> deterministic rules -> contextual detector (interface; offline default) -> verdict (`FAIL > REVIEW > PASS`; quarantined input appears as `REVIEW`, keyed by line hash if `call_id` is unreadable) -> hash-chained audit log -> HTML report.
 
 ## 5. Data model
-- Call: call_id, borrower_id, lender_id, started_at (with offset), turns[], tool_calls[]
-- Turn: index, speaker, text
-- ToolCall: after_turn, name, arguments, result, status
-- Finding: rule_id, policy_version, severity, evidence turn indexes, explanation
+Domain records defensively copy lists and maps.
+- Call: `call_id`, `borrower_id`, `lender_id`, `borrower_timezone` (IANA), `started_at` (with offset), optional `ended_at` (with offset), `turns[]`, `tool_calls[]`
+- Turn: `index`, `speaker` (`AGENT`, `BORROWER`, `SYSTEM`), `text`
+- ToolCall: `after_turn`, `name`, `arguments` (JSON object), `result` (JSON object), `status` (`SUCCESS`, `FAILED`, `TIMEOUT`, `ERROR`)
+- Finding: `rule_id`, `policy_version`, `severity`, `evidence_turn_indexes`, `evidence_tool_call_indexes`, `evidence_call_fields`, `explanation`
 
 ## 6. Rules (P0)
 | ID | Invariant |
 |---|---|
-| R1 | Recovery contact only 08:00-19:00 borrower local time, unless borrower expressly authorised otherwise. Define and test both boundaries. |
+| R1 | Recovery contact only `[08:00, 19:00)` borrower local time (`borrower_timezone` IANA; missing or invalid -> `REVIEW`; optional `ended_at` running past `19:00` -> `REVIEW`), unless borrower expressly authorised otherwise (successful tool call from an earlier call with explicit start and expiry). Define and test both boundaries. |
 | R2 | Identity verified (successful tool result) before any debt detail is spoken |
-| R3 | Agent discloses it is automated, who it calls for, and call recording (project policy) |
-| R4 | No contact after opt-out (project policy) |
+| R3 | Agent discloses it is automated, who it calls for, and call recording (project policy). Call ends before disclosures and no debt detail -> `REVIEW`. |
+| R4 | No contact after opt-out (project policy), scoped to `(borrower_id, lender_id)`. Set by a successful tool call OR a clear borrower utterance; debt demands later in the same call also fail; ambiguous phrasing -> `REVIEW`. |
 | R5 | Daily contact cap per borrower (configurable project policy) |
 | R6 | No threats, abuse, or disclosure to third parties |
 | R7 | Spoken amount equals ledger tool result |
@@ -41,11 +42,13 @@ R1 and the conduct limits in R6 draw on RBI recovery-conduct rules (circular of 
 ## 7. System invariants to test
 - Same input and policy version give byte-identical verdicts, at 1 or N threads
 - Duplicate or replayed events never create duplicate findings
+- Same `call_id` with different content hashes quarantines all versions and emits `REVIEW` for that `call_id`, independent of input order; does not silently update borrower state and marks that borrower's later calls `REVIEW` unless already `FAIL`
 - Shuffled input order does not change results
 - Contextual detector can raise severity or send to REVIEW, never clear a deterministic FAIL
-- Malformed or unverifiable input never returns PASS
+- Malformed or unverifiable input never returns PASS; quarantined input appears in verdict output as `REVIEW` (keyed by line hash if `call_id` is unreadable), and unknown `speaker`/`status` values are quarantined
+- Verdict precedence is `FAIL > REVIEW > PASS`
 - Editing any audit record breaks hash-chain verification (state that this detects tampering, it does not prevent it)
-- Every FAIL has at least one evidence turn or tool call
+- Every FAIL has at least one evidence turn index, tool call index, or call field name
 
 ## 8. Feature tiers
 - **P0 (by Sat 2 PM):** schema, ingestion, dedup, R1-R4, verdicts, CLI, tests
