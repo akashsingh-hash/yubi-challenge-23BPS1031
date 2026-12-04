@@ -62,6 +62,13 @@ public final class PolicyLoader {
         List<String> optOutPhrases = readStringList(root, "opt_out_phrases");
         List<String> optOutNegationPhrases = readStringList(root, "opt_out_negation_phrases");
         List<String> ambiguousOptOutPhrases = readStringList(root, "ambiguous_opt_out_phrases");
+        List<String> owedAmountPhrases = readStringList(root, "owed_amount_phrases");
+        List<String> ledgerTools = readStringList(root, "ledger_tools");
+        List<String> ledgerAmountFields = readStringList(root, "ledger_amount_fields");
+        Map<String, List<String>> completedActionClaims =
+                readStringListMap(root.get("completed_action_claims"), "completed_action_claims");
+        List<String> ambiguousActionClaimPhrases = readStringList(root, "ambiguous_action_claim_phrases");
+        List<String> nonCompletedActionClaimPhrases = readStringList(root, "non_completed_action_claim_phrases");
 
         return new Policy(
                 version,
@@ -81,7 +88,13 @@ public final class PolicyLoader {
                 recordingPhrases,
                 optOutPhrases,
                 optOutNegationPhrases,
-                ambiguousOptOutPhrases
+                ambiguousOptOutPhrases,
+                owedAmountPhrases,
+                ledgerTools,
+                ledgerAmountFields,
+                completedActionClaims,
+                ambiguousActionClaimPhrases,
+                nonCompletedActionClaimPhrases
         );
     }
 
@@ -142,6 +155,32 @@ public final class PolicyLoader {
                 names.add(item.asText());
             }
             map.put(entry.getKey(), names);
+        }
+        return map;
+    }
+
+    private static Map<String, List<String>> readStringListMap(JsonNode node, String field) {
+        if (node == null || !node.isObject()) {
+            throw new IllegalArgumentException("Missing or non-object policy field: " + field);
+        }
+        Map<String, List<String>> map = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonNode> entry : node.properties()) {
+            String phrase = entry.getKey();
+            if (phrase.isBlank()) {
+                throw new IllegalArgumentException("Blank phrase in policy field: " + field);
+            }
+            JsonNode array = entry.getValue();
+            if (array == null || !array.isArray() || array.isEmpty()) {
+                throw new IllegalArgumentException(field + "[" + phrase + "] must be a non-empty array");
+            }
+            List<String> values = new ArrayList<>(array.size());
+            for (JsonNode item : array) {
+                if (!item.isTextual() || item.asText().isBlank()) {
+                    throw new IllegalArgumentException("Invalid tool name in policy field: " + field);
+                }
+                values.add(item.asText());
+            }
+            map.put(phrase, values);
         }
         return map;
     }

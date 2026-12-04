@@ -33,6 +33,12 @@ class PolicyLoaderTest {
         assertFalse(policy.optOutPhrases().isEmpty());
         assertFalse(policy.optOutNegationPhrases().isEmpty());
         assertFalse(policy.ambiguousOptOutPhrases().isEmpty());
+        assertTrue(policy.owedAmountPhrases().contains("overdue emi is"));
+        assertTrue(policy.ledgerTools().contains("get_ledger"));
+        assertTrue(policy.ledgerAmountFields().contains("overdue_amount"));
+        assertTrue(policy.completedActionClaims().get("sent you a payment link").contains("send_payment_link"));
+        assertTrue(policy.ambiguousActionClaimPhrases().contains("might have been scheduled"));
+        assertTrue(policy.nonCompletedActionClaimPhrases().contains("have not sent the payment link"));
 
         assertThrows(UnsupportedOperationException.class, () -> policy.debtDetailPhrases().add("mutated"));
         assertThrows(UnsupportedOperationException.class, () -> policy.lenderNames().get("lender-1").add("mutated"));

@@ -46,7 +46,8 @@ class CallRuleEvaluatorTest {
                         new Turn(2, Speaker.AGENT, "Your overdue EMI is 5000.")
                 ),
                 List.of(
-                        new ToolCall(1, "verify_identity", Map.of(), Map.of("verified", true), ToolStatus.SUCCESS)
+                        new ToolCall(1, "verify_identity", Map.of(), Map.of("verified", true), ToolStatus.SUCCESS),
+                        new ToolCall(1, "get_ledger", Map.of(), Map.of("overdue_amount", 5000), ToolStatus.SUCCESS)
                 )
         );
     }

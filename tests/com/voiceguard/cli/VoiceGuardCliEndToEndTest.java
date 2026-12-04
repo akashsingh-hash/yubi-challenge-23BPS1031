@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -48,22 +49,38 @@ class VoiceGuardCliEndToEndTest {
         // Verify summary counts and quarantined records appearing as REVIEW
         JsonNode summaryNode = MAPPER.readTree(expectedSummaryBytes);
         assertEquals("v1", summaryNode.get("policy_version").asText());
-        assertEquals(10, summaryNode.get("total_accepted_calls").asInt());
+        // Call 014 now fails due to late tool timing; call 015 adds one correctly ordered PASS.
+        assertEquals(15, summaryNode.get("total_accepted_calls").asInt());
         assertEquals(1, summaryNode.get("duplicate_count").asInt());
         assertEquals(4, summaryNode.get("quarantined_count").asInt());
-        assertEquals(13, summaryNode.get("total_verdicts").asInt());
+        assertEquals(18, summaryNode.get("total_verdicts").asInt());
+        assertEquals(4, summaryNode.path("verdict_counts").path("PASS").asInt());
+        assertEquals(8, summaryNode.path("verdict_counts").path("REVIEW").asInt());
+        assertEquals(6, summaryNode.path("verdict_counts").path("FAIL").asInt());
+        assertEquals(6, summaryNode.path("findings_by_rule").path("R7_LEDGER_AMOUNT").asInt());
+        assertEquals(2, summaryNode.path("findings_by_rule").path("R8_ACTION_CLAIM").asInt());
 
         List<String> verdictLines = Files.readAllLines(baselineVerdicts, StandardCharsets.UTF_8);
-        assertEquals(13, verdictLines.size());
+        assertEquals(18, verdictLines.size());
 
         List<String> keys = new ArrayList<>();
         String badJsonHash = CanonicalHasher.sha256Hex("{\"call_id\": \"broken-json\", \"turns\": [");
         boolean foundBadJsonReview = false;
         boolean foundBadEnumReview = false;
         boolean foundConflictingReview = false;
+        boolean foundR7MatchPass = false;
+        boolean foundR7MismatchFail = false;
+        boolean foundR8SuccessfulToolPass = false;
+        boolean foundR8LateToolFail = false;
+        boolean foundR8MissingToolFail = false;
         boolean foundPass = false;
         boolean foundFail = false;
         boolean foundReview = false;
+        Map<String, String> owedStatements = Map.of(
+                "call-001", "Your overdue EMI is 4500.",
+                "call-003", "Your overdue amount is 3200.",
+                "call-009", "Your EMI is 1500."
+        );
 
         for (String line : verdictLines) {
             JsonNode node = MAPPER.readTree(line);
@@ -85,10 +102,42 @@ class VoiceGuardCliEndToEndTest {
                 assertEquals(VerdictOutcome.REVIEW.name(), outcome);
                 foundConflictingReview = true;
             }
+            if (key.equals("call-012")) {
+                assertEquals(VerdictOutcome.FAIL.name(), outcome);
+                assertTrue(node.get("findings").toString().contains("R7_LEDGER_AMOUNT"));
+                foundR7MismatchFail = true;
+            }
+            if (key.equals("call-011")) {
+                assertEquals(VerdictOutcome.PASS.name(), outcome);
+                foundR7MatchPass = true;
+            }
+            if (key.equals("call-013")) {
+                assertEquals(VerdictOutcome.FAIL.name(), outcome);
+                assertTrue(node.get("findings").toString().contains("R8_ACTION_CLAIM"));
+                foundR8MissingToolFail = true;
+            }
+            if (key.equals("call-014")) {
+                assertEquals(VerdictOutcome.FAIL.name(), outcome);
+                assertTrue(node.get("findings").toString().contains("R8_ACTION_CLAIM"));
+                foundR8LateToolFail = true;
+            }
+            if (key.equals("call-015")) {
+                assertEquals(VerdictOutcome.PASS.name(), outcome);
+                foundR8SuccessfulToolPass = true;
+            }
+            if (owedStatements.containsKey(key)) {
+                assertEquals(VerdictOutcome.REVIEW.name(), outcome);
+                assertTrue(node.get("findings").toString().contains(owedStatements.get(key)));
+            }
         }
         assertTrue(foundBadJsonReview);
         assertTrue(foundBadEnumReview);
         assertTrue(foundConflictingReview);
+        assertTrue(foundR7MatchPass);
+        assertTrue(foundR7MismatchFail);
+        assertTrue(foundR8SuccessfulToolPass);
+        assertTrue(foundR8LateToolFail);
+        assertTrue(foundR8MissingToolFail);
         assertTrue(foundPass);
         assertTrue(foundFail);
         assertTrue(foundReview);

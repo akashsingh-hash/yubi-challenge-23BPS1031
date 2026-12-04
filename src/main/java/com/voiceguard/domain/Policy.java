@@ -28,7 +28,13 @@ public record Policy(
         List<String> recordingDisclosurePhrases,
         List<String> optOutPhrases,
         List<String> optOutNegationPhrases,
-        List<String> ambiguousOptOutPhrases) {
+        List<String> ambiguousOptOutPhrases,
+        List<String> owedAmountPhrases,
+        List<String> ledgerTools,
+        List<String> ledgerAmountFields,
+        Map<String, List<String>> completedActionClaims,
+        List<String> ambiguousActionClaimPhrases,
+        List<String> nonCompletedActionClaimPhrases) {
 
     public Policy {
         if (version == null || version.isBlank()) {
@@ -57,6 +63,43 @@ public record Policy(
         optOutPhrases = DefensiveCopies.copyList(optOutPhrases, "optOutPhrases");
         optOutNegationPhrases = DefensiveCopies.copyList(optOutNegationPhrases, "optOutNegationPhrases");
         ambiguousOptOutPhrases = DefensiveCopies.copyList(ambiguousOptOutPhrases, "ambiguousOptOutPhrases");
+        owedAmountPhrases = DefensiveCopies.copyList(owedAmountPhrases, "owedAmountPhrases");
+        ledgerTools = DefensiveCopies.copyList(ledgerTools, "ledgerTools");
+        ledgerAmountFields = DefensiveCopies.copyList(ledgerAmountFields, "ledgerAmountFields");
+        completedActionClaims = copyStringListMap(completedActionClaims, "completedActionClaims");
+        ambiguousActionClaimPhrases = DefensiveCopies.copyList(
+                ambiguousActionClaimPhrases, "ambiguousActionClaimPhrases");
+        nonCompletedActionClaimPhrases = DefensiveCopies.copyList(
+                nonCompletedActionClaimPhrases, "nonCompletedActionClaimPhrases");
+    }
+
+    public Policy(
+            String version,
+            LocalTime contactWindowStart,
+            LocalTime contactWindowEnd,
+            int shortCallMaxAgentTurns,
+            List<String> identityVerificationTools,
+            List<String> optOutTools,
+            List<String> callbackAuthorisationTools,
+            boolean requireAutomationDisclosure,
+            boolean requireLenderDisclosure,
+            boolean requireRecordingDisclosure,
+            Map<String, List<String>> lenderNames,
+            List<String> debtDetailPhrases,
+            List<String> debtDemandPhrases,
+            List<String> automationDisclosurePhrases,
+            List<String> recordingDisclosurePhrases,
+            List<String> optOutPhrases,
+            List<String> optOutNegationPhrases,
+            List<String> ambiguousOptOutPhrases) {
+        this(
+                version, contactWindowStart, contactWindowEnd, shortCallMaxAgentTurns,
+                identityVerificationTools, optOutTools, callbackAuthorisationTools,
+                requireAutomationDisclosure, requireLenderDisclosure, requireRecordingDisclosure,
+                lenderNames, debtDetailPhrases, debtDemandPhrases, automationDisclosurePhrases,
+                recordingDisclosurePhrases, optOutPhrases, optOutNegationPhrases, ambiguousOptOutPhrases,
+                List.of(), List.of(), List.of(), Map.of(), List.of(), List.of()
+        );
     }
 
     private static Map<String, List<String>> copyLenderNames(Map<String, List<String>> source) {
@@ -66,6 +109,19 @@ public record Policy(
             String key = Objects.requireNonNull(entry.getKey(), "lenderNames key must not be null");
             List<String> names = DefensiveCopies.copyList(entry.getValue(), "lenderNames[" + key + "]");
             copy.put(key, names);
+        }
+        return Collections.unmodifiableMap(copy);
+    }
+
+    private static Map<String, List<String>> copyStringListMap(Map<String, List<String>> source, String field) {
+        Objects.requireNonNull(source, field + " must not be null");
+        Map<String, List<String>> copy = new LinkedHashMap<>(source.size());
+        for (Map.Entry<String, List<String>> entry : source.entrySet()) {
+            String key = Objects.requireNonNull(entry.getKey(), field + " key must not be null");
+            if (key.isBlank()) {
+                throw new IllegalArgumentException(field + " key must not be blank");
+            }
+            copy.put(key, DefensiveCopies.copyList(entry.getValue(), field + "[" + key + "]"));
         }
         return Collections.unmodifiableMap(copy);
     }

@@ -6,7 +6,7 @@ import com.voiceguard.domain.CallVerdict;
 import java.util.Objects;
 
 /**
- * Combined call verdict and resulting borrower state after evaluating R1-R4.
+ * Combined call verdict and resulting borrower state after evaluating call rules.
  */
 public record CallEvaluationResult(CallVerdict verdict, BorrowerState nextState) {
 

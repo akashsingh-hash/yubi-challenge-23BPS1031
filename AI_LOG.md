@@ -3,13 +3,15 @@
 Tools: Antigravity (Gemini 4 Hydrogen) for code generation; Claude for planning and review.
 
 ## Entry 1: Borrower timezone assumption
+
 - When: 4 Dec, design stage
 - AI suggestion: Antigravity assumed the `started_at` offset is the borrower's local offset.
 - Problem: A server or dialler may send a different offset, so the calling-hours rule could give a wrong result.
 - Fix: Added an explicit `borrower_timezone` field; missing or invalid values go to REVIEW.
-- Verification: Pending (R1 tests in Step 3).
+- Verification: R1 tests cover an offset that differs from borrower_timezone and a missing timezone.
 
 ## Entry 2: Order dependence and lenient parsing in ingestion
+
 - When: 4 Dec, after Step 2 (all 13 tests were passing)
 - AI flaws: (a) verdict for repeated malformed lines depended on input order; (b) duplicate JSON keys were silently overwritten; (c) quarantined lines did not flag the borrower; (d) equal instants with different offsets made earliestStartedAt order-dependent.
 - Diagnosis: Found in a code review with Claude; Antigravity reported 4 new tests failing before the fix.
@@ -17,6 +19,7 @@ Tools: Antigravity (Gemini 4 Hydrogen) for code generation; Claude for planning 
 - Verification: mvn clean test, 17/17 passing.
 
 ## Entry 3: Fail-open compliance rules
+
 - When: 4 Dec, after R1-R4 (37 tests passing)
 - AI flaws: (a) identity passed without verified=true; (b) a spoken ledger amount was not treated as debt detail; (c) "recorded your complaint" counted as a recording disclosure; (d) unknown lender_id silently fell back and passed.
 - Diagnosis: Risks raised in review with Claude; Antigravity reproduced all 4 as failing tests.
@@ -24,10 +27,25 @@ Tools: Antigravity (Gemini 4 Hydrogen) for code generation; Claude for planning 
 - Verification: mvn clean test, 41/41.
 
 ## Entry 4: CLI sample missed conflicting records
+
 - When: 4 Dec, completing P0 CLI packaging
 - AI flaw: The partial end-to-end fixture tested deduplication and malformed inputs but did not include conflicting versions for a call ID.
 - Diagnosis: Strengthened the end-to-end assertions first; the test failed because only two quarantined records were present.
 - Fix: Added two synthetic versions of one call ID and asserted a single REVIEW verdict plus PASS, FAIL, and REVIEW coverage.
 - Verification: `mvn clean test`, 42/42; `docker build --no-cache` succeeded; container emitted 13 verdicts with PASS=5, FAIL=3, REVIEW=5.
 
-Tools: Antigravity (Gemini 4 Hydrogen) and GitHub Copilot (Agent mode) for code generation; Claude for planning and review.
+## Entry 5: R7/R8 test helper return type
+
+- When: 4 Dec, implementing R7 and R8
+- AI flaw: The first R7 test draft returned `RuleResult` after switching its helper to the combined `CallRuleEvaluator`, which returns a `CallVerdict`.
+- Diagnosis: Test compilation identified the mismatched return type before the behavioral test run.
+- Fix: Updated the test helpers to return `CallVerdict`; the targeted tests then demonstrated the missing R7/R8 behavior before implementation.
+- Verification: `mvn clean test`, 58/58.
+
+## Entry 6: R7/R8 evidence and ordering
+
+- When: 4 Dec, tightening R7 and R8
+- AI flaws: (a) R8 accepted a matching tool call made at or after the claim turn; (b) an older SUCCESS hid a newer FAILED matching call; (c) R7 REVIEW findings did not expose the matched agent utterance.
+- Diagnosis: Added regression tests first; the focused run failed on both R8 cases and the missing R7 text. The E2E test also confirmed call-014 was incorrectly accepted as PASS.
+- Fix: R8 now uses only the latest matching tool call strictly before the claim; R7 findings include the exact matched agent text. Kept call-014 as a late-tool FAIL and added call-015 as a prior-tool PASS.
+- Verification: `mvn clean test`, 61/61. E2E totals changed from 14 to 15 accepted calls and 17 to 18 verdicts; FAIL increased from 5 to 6 because call-014 now fails, while call-015 adds one PASS. R8 findings increased from 1 to 2.
