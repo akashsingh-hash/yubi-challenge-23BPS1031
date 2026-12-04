@@ -3,7 +3,7 @@ FROM maven:3.9.9-eclipse-temurin-21@sha256:3a4ab3276a087bf276f79cae96b1af04f5373
 WORKDIR /workspace
 COPY pom.xml .
 COPY src ./src
-RUN mvn -B -DskipTests package
+RUN mvn -B -Pdocker-runtime,!unit-tests -Dmaven.test.skip=true compile org.apache.maven.plugins:maven-jar-plugin:3.4.2:jar org.apache.maven.plugins:maven-shade-plugin:3.6.0:shade
 
 FROM eclipse-temurin:21-jre@sha256:6685f53f44eb3e4878625c6995e05384066e9d400df2eb18fcc7888740492ec7
 
