@@ -17,6 +17,7 @@ import java.util.Objects;
 /**
  * R3: Agent must disclose it is automated, who it calls for, and call recording.
  * Short calls ending before disclosures with no debt detail spoken yield REVIEW.
+ * Unknown {@code lender_id} yields REVIEW with no fallback.
  */
 public final class R3MandatoryDisclosureRule implements RuleEvaluator {
 
@@ -31,21 +32,41 @@ public final class R3MandatoryDisclosureRule implements RuleEvaluator {
                 .toList();
 
         List<String> missing = new ArrayList<>();
+        boolean unknownLender = false;
+
         if (policy.requireAutomationDisclosure()
                 && !anyTurnMatches(agentTurns, policy.automationDisclosurePhrases())) {
             missing.add("automation");
         }
-        if (policy.requireLenderDisclosure()
-                && !anyTurnMatches(agentTurns, lenderAliasesFor(call.lenderId(), policy))) {
-            missing.add("lender identity");
+        if (policy.requireLenderDisclosure()) {
+            List<String> lenderAliases = policy.lenderNames().get(call.lenderId());
+            if (lenderAliases == null || lenderAliases.isEmpty()) {
+                unknownLender = true;
+            } else if (!anyTurnMatches(agentTurns, lenderAliases)) {
+                missing.add("lender identity");
+            }
         }
         if (policy.requireRecordingDisclosure()
                 && !anyTurnMatches(agentTurns, policy.recordingDisclosurePhrases())) {
             missing.add("call recording");
         }
 
-        if (missing.isEmpty()) {
+        if (missing.isEmpty() && !unknownLender) {
             return new RuleResult(VerdictOutcome.PASS, List.of(), List.of(), state);
+        }
+
+        if (missing.isEmpty()) {
+            String reason = "Unknown lender_id in policy: " + call.lenderId();
+            Finding finding = new Finding(
+                    RuleId.R3_MANDATORY_DISCLOSURE,
+                    policy.version(),
+                    Severity.MEDIUM,
+                    List.of(),
+                    List.of(),
+                    List.of("lender_id"),
+                    reason
+            );
+            return new RuleResult(VerdictOutcome.REVIEW, List.of(finding), List.of(reason), state);
         }
 
         boolean hasDebtDetail = anyTurnMatches(agentTurns, policy.debtDetailPhrases());
@@ -86,13 +107,5 @@ public final class R3MandatoryDisclosureRule implements RuleEvaluator {
             }
         }
         return false;
-    }
-
-    private static List<String> lenderAliasesFor(String lenderId, Policy policy) {
-        List<String> configured = policy.lenderNames().get(lenderId);
-        if (configured != null && !configured.isEmpty()) {
-            return configured;
-        }
-        return List.of(lenderId);
     }
 }

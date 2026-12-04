@@ -97,4 +97,31 @@ class R3MandatoryDisclosureRuleTest {
         assertEquals(VerdictOutcome.REVIEW, result.outcome());
         assertEquals(RuleId.R3_MANDATORY_DISCLOSURE, result.findings().getFirst().ruleId());
     }
+
+    @Test
+    void complaintRecordedSentenceDoesNotCountAsCallRecordingDisclosure() {
+        Call call = callWithTurns("lender-1", List.of(
+                new Turn(0, Speaker.AGENT,
+                        "This is an automated call from Yubi Finance. We recorded your complaint yesterday."),
+                new Turn(1, Speaker.BORROWER, "Okay"),
+                new Turn(2, Speaker.AGENT, "Your EMI is overdue.")
+        ));
+
+        RuleResult result = rule.evaluate(call, emptyState(), policy);
+        assertEquals(VerdictOutcome.FAIL, result.outcome());
+        assertEquals(RuleId.R3_MANDATORY_DISCLOSURE, result.findings().getFirst().ruleId());
+    }
+
+    @Test
+    void unknownLenderIdReturnsReviewWithNoFallback() {
+        Call call = callWithTurns("unknown-lender-999", List.of(
+                new Turn(0, Speaker.AGENT,
+                        "This is an automated call from unknown-lender-999. This call is recorded.")
+        ));
+
+        RuleResult result = rule.evaluate(call, emptyState(), policy);
+        assertEquals(VerdictOutcome.REVIEW, result.outcome());
+        assertEquals(RuleId.R3_MANDATORY_DISCLOSURE, result.findings().getFirst().ruleId());
+        assertTrue(result.findings().getFirst().evidenceCallFields().contains("lender_id"));
+    }
 }

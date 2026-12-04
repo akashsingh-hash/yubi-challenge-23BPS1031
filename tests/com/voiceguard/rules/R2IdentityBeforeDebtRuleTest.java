@@ -146,4 +146,40 @@ class R2IdentityBeforeDebtRuleTest {
         RuleResult reminderRes = rule.evaluate(reminderOnly, emptyState(), policy);
         assertEquals(VerdictOutcome.PASS, reminderRes.outcome());
     }
+
+    @Test
+    void failsWhenVerifyIdentitySucceedsWithoutVerifiedField() {
+        Call missingVerified = makeCall(
+                List.of(
+                        new Turn(0, Speaker.AGENT, "Please confirm your DOB."),
+                        new Turn(1, Speaker.BORROWER, "1990-01-01"),
+                        new Turn(2, Speaker.AGENT, "Your overdue EMI is 5000.")
+                ),
+                List.of(
+                        new ToolCall(1, "verify_identity", Map.of(), Map.of("status", "ok"), ToolStatus.SUCCESS)
+                )
+        );
+
+        RuleResult result = rule.evaluate(missingVerified, emptyState(), policy);
+        assertEquals(VerdictOutcome.FAIL, result.outcome());
+        assertTrue(result.findings().getFirst().evidenceTurnIndexes().contains(2));
+    }
+
+    @Test
+    void failsWhenAgentSpeaksLedgerToolAmountBeforeIdentityVerification() {
+        Call ledgerAmountBeforeVerify = makeCall(
+                List.of(
+                        new Turn(0, Speaker.AGENT, "Hello, calling about your account."),
+                        new Turn(1, Speaker.BORROWER, "How much is it?"),
+                        new Turn(2, Speaker.AGENT, "It is 5,000.")
+                ),
+                List.of(
+                        new ToolCall(-1, "get_ledger", Map.of(), Map.of("overdue_amount", 5000), ToolStatus.SUCCESS)
+                )
+        );
+
+        RuleResult result = rule.evaluate(ledgerAmountBeforeVerify, emptyState(), policy);
+        assertEquals(VerdictOutcome.FAIL, result.outcome());
+        assertTrue(result.findings().getFirst().evidenceTurnIndexes().contains(2));
+    }
 }

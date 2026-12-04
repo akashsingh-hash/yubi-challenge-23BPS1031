@@ -88,14 +88,17 @@
     "swachalit"
   ],
   "recording_disclosure_phrases": [
-    "recorded",
-    "being recorded",
+    "this call is recorded",
+    "call is recorded",
+    "call is being recorded",
+    "is being recorded",
+    "call may be recorded",
     "may be recorded",
+    "will be recorded",
     "recording this call",
     "call recording",
     "quality and training",
-    "record ki ja rahi",
-    "call record"
+    "call record ki ja rahi"
   ],
   "opt_out_phrases": [
     "stop calling",

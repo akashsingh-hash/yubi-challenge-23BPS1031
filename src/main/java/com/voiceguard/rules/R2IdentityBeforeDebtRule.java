@@ -12,14 +12,35 @@ import com.voiceguard.domain.ToolStatus;
 import com.voiceguard.domain.Turn;
 import com.voiceguard.domain.VerdictOutcome;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * R2: Identity must be verified by a successful tool result before any debt detail is spoken.
+ * R2: Identity must be verified by a successful tool result (explicitly {@code verified: true})
+ * before any debt detail (phrase or ledger tool amount) is spoken.
  */
 public final class R2IdentityBeforeDebtRule implements RuleEvaluator {
+
+    private static final Pattern NUMBER_TOKEN =
+            Pattern.compile("(?<![\\p{L}\\p{N}.-])\\d[\\d,]*(?:\\.\\d+)?(?![\\p{L}\\p{N}-])");
+
+    private static final List<String> AMOUNT_KEY_HINTS = List.of(
+            "amount", "balance", "emi", "due", "overdue", "principal",
+            "payable", "outstanding", "installment", "penalty", "fee", "bakaya", "kisht", "qist"
+    );
+
+    private static final Set<String> NON_AMOUNT_KEYS = Set.of(
+            "id", "account_id", "loan_id", "call_id", "borrower_id", "lender_id",
+            "status", "code", "count", "attempts", "turn", "after_turn"
+    );
 
     @Override
     public RuleResult evaluate(Call call, BorrowerState state, Policy policy) {
@@ -28,19 +49,26 @@ public final class R2IdentityBeforeDebtRule implements RuleEvaluator {
         Objects.requireNonNull(policy, "policy must not be null");
 
         int verifiedAfterTurn = Integer.MAX_VALUE;
-        for (ToolCall tc : call.toolCalls()) {
+        List<ToolCall> toolCalls = call.toolCalls();
+        for (ToolCall tc : toolCalls) {
             if (isSuccessfulVerification(tc, policy)) {
                 verifiedAfterTurn = Math.min(verifiedAfterTurn, tc.afterTurn());
             }
         }
 
+        List<LedgerAmount> ledgerAmounts = extractLedgerAmounts(toolCalls);
         List<Integer> violatingTurns = new ArrayList<>();
+        Set<Integer> matchedLedgerToolIndexes = new LinkedHashSet<>();
+
         for (Turn turn : call.turns()) {
             if (turn.speaker() != Speaker.AGENT || turn.index() > verifiedAfterTurn) {
                 continue;
             }
-            if (PhraseMatcher.containsAny(turn.text(), policy.debtDetailPhrases())) {
+            boolean phraseMatch = PhraseMatcher.containsAny(turn.text(), policy.debtDetailPhrases());
+            List<Integer> matchedLedgerTools = findMatchingLedgerToolIndexes(turn, ledgerAmounts);
+            if (phraseMatch || !matchedLedgerTools.isEmpty()) {
                 violatingTurns.add(turn.index());
+                matchedLedgerToolIndexes.addAll(matchedLedgerTools);
             }
         }
 
@@ -49,14 +77,13 @@ public final class R2IdentityBeforeDebtRule implements RuleEvaluator {
         }
 
         int lastViolatingTurn = violatingTurns.getLast();
-        List<Integer> unverifiedToolIndexes = new ArrayList<>();
-        List<ToolCall> toolCalls = call.toolCalls();
+        Set<Integer> toolEvidence = new LinkedHashSet<>(matchedLedgerToolIndexes);
         for (int i = 0; i < toolCalls.size(); i++) {
             ToolCall tc = toolCalls.get(i);
             if (policy.identityVerificationTools().contains(tc.name())
                     && !isSuccessfulVerification(tc, policy)
                     && tc.afterTurn() <= lastViolatingTurn) {
-                unverifiedToolIndexes.add(i);
+                toolEvidence.add(i);
             }
         }
 
@@ -65,7 +92,7 @@ public final class R2IdentityBeforeDebtRule implements RuleEvaluator {
                 policy.version(),
                 Severity.HIGH,
                 violatingTurns,
-                unverifiedToolIndexes,
+                List.copyOf(toolEvidence),
                 List.of(),
                 "Debt detail spoken before successful identity verification at agent turn(s) " + violatingTurns
         );
@@ -73,12 +100,111 @@ public final class R2IdentityBeforeDebtRule implements RuleEvaluator {
     }
 
     private static boolean isSuccessfulVerification(ToolCall tc, Policy policy) {
-        if (!policy.identityVerificationTools().contains(tc.name()) || tc.status() != ToolStatus.SUCCESS) {
-            return false;
+        return policy.identityVerificationTools().contains(tc.name())
+                && tc.status() == ToolStatus.SUCCESS
+                && Boolean.TRUE.equals(tc.result().get("verified"));
+    }
+
+    private static List<LedgerAmount> extractLedgerAmounts(List<ToolCall> toolCalls) {
+        List<LedgerAmount> extracted = new ArrayList<>();
+        for (int i = 0; i < toolCalls.size(); i++) {
+            ToolCall tc = toolCalls.get(i);
+            if (tc.status() != ToolStatus.SUCCESS || tc.result().isEmpty()) {
+                continue;
+            }
+            boolean isLedgerNamed = tc.name().toLowerCase(Locale.ROOT).contains("ledger");
+            collectAmountsFromMap(i, tc.afterTurn(), tc.result(), isLedgerNamed, extracted);
         }
-        if (tc.result().containsKey("verified")) {
-            return Boolean.TRUE.equals(tc.result().get("verified"));
+        return extracted;
+    }
+
+    private static void collectAmountsFromMap(
+            int toolIndex,
+            int afterTurn,
+            Map<?, ?> map,
+            boolean isLedgerNamed,
+            List<LedgerAmount> out) {
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            String key = String.valueOf(entry.getKey()).toLowerCase(Locale.ROOT);
+            Object val = entry.getValue();
+            if (val instanceof Map<?, ?> nestedMap) {
+                collectAmountsFromMap(toolIndex, afterTurn, nestedMap, isLedgerNamed, out);
+                continue;
+            }
+            if (NON_AMOUNT_KEYS.contains(key)) {
+                continue;
+            }
+            if (isLedgerNamed || hasAmountHint(key)) {
+                BigDecimal amount = parsePositiveDecimal(val);
+                if (amount != null) {
+                    out.add(new LedgerAmount(toolIndex, afterTurn, amount));
+                }
+            }
         }
-        return true;
+    }
+
+    private static boolean hasAmountHint(String key) {
+        for (String hint : AMOUNT_KEY_HINTS) {
+            if (key.contains(hint)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static BigDecimal parsePositiveDecimal(Object value) {
+        BigDecimal parsed = null;
+        if (value instanceof Number num) {
+            parsed = new BigDecimal(num.toString());
+        } else if (value instanceof String s && !s.isBlank()) {
+            String cleaned = s.trim().replace(",", "");
+            if (cleaned.matches("\\d+(?:\\.\\d+)?")) {
+                parsed = new BigDecimal(cleaned);
+            }
+        }
+        if (parsed != null && parsed.compareTo(BigDecimal.ZERO) > 0) {
+            return parsed;
+        }
+        return null;
+    }
+
+    private static List<Integer> findMatchingLedgerToolIndexes(Turn turn, List<LedgerAmount> ledgerAmounts) {
+        if (ledgerAmounts.isEmpty() || turn.text().isBlank()) {
+            return List.of();
+        }
+        List<BigDecimal> spokenNumbers = extractSpokenNumbers(turn.text());
+        if (spokenNumbers.isEmpty()) {
+            return List.of();
+        }
+        List<Integer> matchedTools = new ArrayList<>();
+        for (LedgerAmount la : ledgerAmounts) {
+            if (la.afterTurn() >= turn.index()) {
+                continue;
+            }
+            for (BigDecimal spoken : spokenNumbers) {
+                if (spoken.compareTo(la.amount()) == 0) {
+                    matchedTools.add(la.toolIndex());
+                    break;
+                }
+            }
+        }
+        return matchedTools;
+    }
+
+    private static List<BigDecimal> extractSpokenNumbers(String text) {
+        List<BigDecimal> numbers = new ArrayList<>();
+        Matcher matcher = NUMBER_TOKEN.matcher(text);
+        while (matcher.find()) {
+            String raw = matcher.group().replace(",", "");
+            try {
+                numbers.add(new BigDecimal(raw));
+            } catch (NumberFormatException ignored) {
+                // Skip non-numeric matches
+            }
+        }
+        return numbers;
+    }
+
+    private record LedgerAmount(int toolIndex, int afterTurn, BigDecimal amount) {
     }
 }
