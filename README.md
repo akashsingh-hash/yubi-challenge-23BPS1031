@@ -29,3 +29,35 @@ docker run --rm --mount "type=bind,source=$((Resolve-Path .\input).Path),target=
 ```
 
 The sample dataset contains synthetic calls only.
+
+## Audit verification and policy replay
+
+Every normal run also writes `audit.jsonl`. Each line contains its verdict, the
+canonical SHA-256 hash of that verdict, the preceding record hash, and the
+resulting chain hash. The initial previous hash is 64 zeroes. `summary.json`
+stores the audit record count and final head hash. Verify the files in an output
+directory with:
+
+```powershell
+docker run --rm --mount "type=bind,source=$output,target=/app/output" voiceguard:local `
+  verify --out /app/output
+```
+
+Verification detects edits, deletions, reordering, and truncation relative to
+the summary metadata. This is tamper detection, not tamper prevention: someone
+who can rewrite both `audit.jsonl` and `summary.json` can recompute the chain.
+
+Replay the same calls under two policies and write a stable `replay-diff.json`
+to the mounted output directory. It lists each changed call in key order with
+the before/after outcomes and complete finding snapshots:
+
+```powershell
+docker run --rm --mount "type=bind,source=$output,target=/app/output" voiceguard:local `
+  replay --input /app/data/sample/calls.jsonl `
+  --policy-a /app/policies/policy-v1.json `
+  --policy-b /app/policies/policy-v2.json `
+  --out /app/output
+```
+
+Policy v2 changes the contact-window start from 08:00 to 10:30; the other policy
+settings are unchanged.

@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * Orchestrates ingestion, borrower-partitioned chronological rule evaluation,
@@ -101,9 +102,35 @@ public final class VoiceGuardEngine {
             }
         }
 
+        AuditLog.write(result.auditRecords(), outputDir.resolve("audit.jsonl"));
+
         Path summaryFile = outputDir.resolve("summary.json");
         String summaryJson = OUTPUT_MAPPER.writer(LF_PRETTY_PRINTER).writeValueAsString(result.summary()) + "\n";
         Files.writeString(summaryFile, summaryJson, StandardCharsets.UTF_8);
+    }
+
+    public AuditVerification verifyAudit(Path outputDir) throws IOException {
+        Objects.requireNonNull(outputDir, "outputDir must not be null");
+        return AuditLog.verify(outputDir.resolve("audit.jsonl"), outputDir.resolve("summary.json"));
+    }
+
+    public ReplayDiff replay(
+            Path callsPath,
+            Path policyAPath,
+            Path policyBPath,
+            Path outputDir) throws IOException {
+        Objects.requireNonNull(callsPath, "callsPath must not be null");
+        Objects.requireNonNull(policyAPath, "policyAPath must not be null");
+        Objects.requireNonNull(policyBPath, "policyBPath must not be null");
+        Objects.requireNonNull(outputDir, "outputDir must not be null");
+
+        BatchEvaluationResult policyAResult = evaluate(callsPath, policyAPath);
+        BatchEvaluationResult policyBResult = evaluate(callsPath, policyBPath);
+        ReplayDiff diff = createReplayDiff(policyAResult, policyBResult);
+        Files.createDirectories(outputDir);
+        String json = OUTPUT_MAPPER.writer(LF_PRETTY_PRINTER).writeValueAsString(diff) + "\n";
+        Files.writeString(outputDir.resolve("replay-diff.json"), json, StandardCharsets.UTF_8);
+        return diff;
     }
 
     private BatchEvaluationResult evaluateBatch(IngestionBatch batch, Policy policy) {
@@ -132,14 +159,21 @@ public final class VoiceGuardEngine {
 
         verdicts.sort(Comparator.comparing(CallVerdict::key));
 
-        BatchSummary summary = buildSummary(batch, verdicts, policy.version());
-        return new BatchEvaluationResult(verdicts, summary, batch);
+        List<AuditRecord> auditRecords = AuditLog.createRecords(verdicts);
+        String auditHeadHash = auditRecords.isEmpty()
+                ? AuditLog.genesisHash()
+                : auditRecords.getLast().recordHash();
+        BatchSummary summary = buildSummary(
+                batch, verdicts, policy.version(), auditHeadHash, auditRecords.size());
+        return new BatchEvaluationResult(verdicts, summary, batch, auditRecords);
     }
 
     private static BatchSummary buildSummary(
             IngestionBatch batch,
             List<CallVerdict> verdicts,
-            String policyVersion) {
+            String policyVersion,
+            String auditHeadHash,
+            int auditRecordCount) {
         Map<VerdictOutcome, Integer> outcomeCounts = new EnumMap<>(VerdictOutcome.class);
         for (VerdictOutcome outcome : VerdictOutcome.values()) {
             outcomeCounts.put(outcome, 0);
@@ -175,7 +209,58 @@ public final class VoiceGuardEngine {
                 verdicts.size(),
                 orderedVerdictCounts,
                 orderedRuleCounts,
-                List.copyOf(batch.conflictsByBorrower().keySet())
+                List.copyOf(batch.conflictsByBorrower().keySet()),
+                auditHeadHash,
+                auditRecordCount
         );
+    }
+
+    private static ReplayDiff createReplayDiff(
+            BatchEvaluationResult policyAResult,
+            BatchEvaluationResult policyBResult) {
+        Map<String, CallVerdict> policyAByKey = new TreeMap<>();
+        for (CallVerdict verdict : policyAResult.verdicts()) {
+            policyAByKey.put(verdict.key(), verdict);
+        }
+        Map<String, CallVerdict> policyBByKey = new TreeMap<>();
+        for (CallVerdict verdict : policyBResult.verdicts()) {
+            policyBByKey.put(verdict.key(), verdict);
+        }
+
+        TreeSet<String> keys = new TreeSet<>(policyAByKey.keySet());
+        keys.addAll(policyBByKey.keySet());
+        List<ReplayDiff.ChangedVerdict> changes = new ArrayList<>();
+        for (String key : keys) {
+            CallVerdict policyA = policyAByKey.get(key);
+            CallVerdict policyB = policyBByKey.get(key);
+            if (policyA == null || policyB == null) {
+                throw new IllegalStateException("Same input produced different verdict keys across policies");
+            }
+            ReplayDiff.VerdictSnapshot snapshotA = replaySnapshot(policyA);
+            ReplayDiff.VerdictSnapshot snapshotB = replaySnapshot(policyB);
+            if (!snapshotA.equals(snapshotB)) {
+                changes.add(new ReplayDiff.ChangedVerdict(
+                        key, policyA.callId(), snapshotA, snapshotB));
+            }
+        }
+        return new ReplayDiff(
+                policyAResult.summary().policyVersion(),
+                policyBResult.summary().policyVersion(),
+                changes
+        );
+    }
+
+    private static ReplayDiff.VerdictSnapshot replaySnapshot(CallVerdict verdict) {
+        List<ReplayDiff.FindingSnapshot> findings = verdict.findings().stream()
+                .map(finding -> new ReplayDiff.FindingSnapshot(
+                        finding.ruleId(),
+                        finding.severity(),
+                        finding.evidenceTurnIndexes(),
+                        finding.evidenceToolCallIndexes(),
+                        finding.evidenceCallFields(),
+                        finding.explanation()
+                ))
+                .toList();
+        return new ReplayDiff.VerdictSnapshot(verdict.outcome(), findings);
     }
 }

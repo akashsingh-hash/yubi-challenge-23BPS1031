@@ -43,9 +43,15 @@ Tools: Antigravity (Gemini 4 Hydrogen) for code generation; Claude for planning 
 - Verification: `mvn clean test`, 58/58.
 
 ## Entry 6: R7/R8 evidence and ordering
-
 - When: 4 Dec, tightening R7 and R8
 - AI flaws: (a) R8 accepted a matching tool call made at or after the claim turn; (b) an older SUCCESS hid a newer FAILED matching call; (c) R7 REVIEW findings did not expose the matched agent utterance.
 - Diagnosis: Added regression tests first; the focused run failed on both R8 cases and the missing R7 text. The E2E test also confirmed call-014 was incorrectly accepted as PASS.
 - Fix: R8 now uses only the latest matching tool call strictly before the claim; R7 findings include the exact matched agent text. Kept call-014 as a late-tool FAIL and added call-015 as a prior-tool PASS.
 - Verification: `mvn clean test`, 61/61. E2E totals changed from 14 to 15 accepted calls and 17 to 18 verdicts; FAIL increased from 5 to 6 because call-014 now fails, while call-015 adds one PASS. R8 findings increased from 1 to 2.
+
+## Entry 7: Replay policy-version JSON names
+- When: 4 Dec, adding policy replay
+- AI flaw: The initial replay diff relied on Jackson's snake-case conversion for `policyAVersion` and `policyBVersion`, which emitted `policy_aversion` and `policy_bversion` instead of the intended stable JSON names.
+- Diagnosis: The replay end-to-end test found the expected policy version fields missing.
+- Fix: Added explicit JSON property names for both version fields.
+- Verification: The focused CLI end-to-end tests pass, including byte-identical replay output across runs.

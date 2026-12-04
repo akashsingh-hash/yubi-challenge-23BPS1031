@@ -2,6 +2,7 @@ package com.voiceguard.cli;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.voiceguard.domain.VerdictOutcome;
 import com.voiceguard.ingest.CanonicalHasher;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VoiceGuardCliEndToEndTest {
@@ -39,11 +41,14 @@ class VoiceGuardCliEndToEndTest {
         assertEquals(0, exitCode);
 
         Path baselineVerdicts = baselineOut.resolve("verdicts.jsonl");
+        Path baselineAudit = baselineOut.resolve("audit.jsonl");
         Path baselineSummary = baselineOut.resolve("summary.json");
         assertTrue(Files.isRegularFile(baselineVerdicts));
+        assertTrue(Files.isRegularFile(baselineAudit));
         assertTrue(Files.isRegularFile(baselineSummary));
 
         byte[] expectedVerdictsBytes = Files.readAllBytes(baselineVerdicts);
+        byte[] expectedAuditBytes = Files.readAllBytes(baselineAudit);
         byte[] expectedSummaryBytes = Files.readAllBytes(baselineSummary);
 
         // Verify summary counts and quarantined records appearing as REVIEW
@@ -159,11 +164,141 @@ class VoiceGuardCliEndToEndTest {
             assertEquals(0, runCli(shuffledInput, policyPath, shuffledOut));
 
             assertArrayEquals(expectedVerdictsBytes, Files.readAllBytes(shuffledOut.resolve("verdicts.jsonl")));
+            assertArrayEquals(expectedAuditBytes, Files.readAllBytes(shuffledOut.resolve("audit.jsonl")));
             assertArrayEquals(expectedSummaryBytes, Files.readAllBytes(shuffledOut.resolve("summary.json")));
         }
     }
 
+    @Test
+    void writesHashChainedAuditAndVerifyDetectsTampering() throws Exception {
+        Path output = tempDir.resolve("audit");
+        assertEquals(0, runCli(
+                Path.of("data/sample/calls.jsonl"),
+                Path.of("policies/policy-v1.json"),
+                output
+        ));
+
+        Path auditFile = output.resolve("audit.jsonl");
+        assertTrue(Files.isRegularFile(auditFile));
+        List<String> auditLines = Files.readAllLines(auditFile, StandardCharsets.UTF_8);
+        assertEquals(18, auditLines.size());
+
+        JsonNode summary = MAPPER.readTree(Files.readAllBytes(output.resolve("summary.json")));
+        assertEquals(auditLines.size(), summary.path("audit_record_count").asInt());
+        assertEquals(
+                MAPPER.readTree(auditLines.getLast()).path("record_hash").asText(),
+                summary.path("audit_head_hash").asText()
+        );
+
+        String previousHash = "0".repeat(64);
+        for (String line : auditLines) {
+            JsonNode record = MAPPER.readTree(line);
+            assertEquals(previousHash, record.path("previous_hash").asText());
+            assertEquals(64, record.path("verdict_hash").asText().length());
+            assertEquals(64, record.path("record_hash").asText().length());
+            assertTrue(record.path("verdict").isObject());
+            assertFalse(record.has("timestamp"));
+            previousHash = record.path("record_hash").asText();
+        }
+
+        CliRun verification = runCliArgs("verify", "--out", output.toString());
+        assertEquals(0, verification.exitCode());
+        assertTrue(verification.stdout().contains("Audit verification passed"));
+
+        assertTamperedAuditFailsVerification(output, "edit");
+        assertTamperedAuditFailsVerification(output, "delete");
+        assertTamperedAuditFailsVerification(output, "reorder");
+        assertTamperedAuditFailsVerification(output, "truncate");
+    }
+
+    @Test
+    void replayWritesStableDiffContainingChangedOutcomesAndFindings() throws Exception {
+        Path policyA = Path.of("policies/policy-v1.json");
+        Path policyB = Path.of("policies/policy-v2.json");
+        Path firstOutput = tempDir.resolve("replay-first");
+        Path secondOutput = tempDir.resolve("replay-second");
+
+        CliRun firstRun = runCliArgs(
+                "replay",
+                "--input", "data/sample/calls.jsonl",
+                "--policy-a", policyA.toString(),
+                "--policy-b", policyB.toString(),
+                "--out", firstOutput.toString()
+        );
+        assertEquals(0, firstRun.exitCode(), firstRun.stderr());
+
+        byte[] expectedDiff = Files.readAllBytes(firstOutput.resolve("replay-diff.json"));
+        JsonNode diff = MAPPER.readTree(expectedDiff);
+        assertEquals("v1", diff.path("policy_a_version").asText(), diff.toPrettyString());
+        assertEquals("v2", diff.path("policy_b_version").asText(), diff.toPrettyString());
+        List<JsonNode> changes = new ArrayList<>();
+        diff.path("changed_verdicts").forEach(changes::add);
+        List<String> changedKeys = changes.stream().map(change -> change.path("key").asText()).toList();
+        List<String> sortedKeys = new ArrayList<>(changedKeys);
+        Collections.sort(sortedKeys);
+        assertEquals(sortedKeys, changedKeys);
+
+        JsonNode changedOutcome = changes.stream()
+                .filter(change -> change.path("key").asText().equals("call-011"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("PASS", changedOutcome.path("policy_a").path("outcome").asText());
+        assertEquals("FAIL", changedOutcome.path("policy_b").path("outcome").asText());
+        assertTrue(changedOutcome.path("policy_b").path("findings").toString().contains("R1_CONTACT_HOURS"));
+
+        JsonNode changedFinding = changes.stream()
+                .filter(change -> change.path("key").asText().equals("call-012"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("FAIL", changedFinding.path("policy_a").path("outcome").asText());
+        assertEquals("FAIL", changedFinding.path("policy_b").path("outcome").asText());
+        assertTrue(changedFinding.path("policy_b").path("findings").toString().contains("R1_CONTACT_HOURS"));
+
+        CliRun secondRun = runCliArgs(
+                "replay",
+                "--input", "data/sample/calls.jsonl",
+                "--policy-a", policyA.toString(),
+                "--policy-b", policyB.toString(),
+                "--out", secondOutput.toString()
+        );
+        assertEquals(0, secondRun.exitCode(), secondRun.stderr());
+        assertArrayEquals(expectedDiff, Files.readAllBytes(secondOutput.resolve("replay-diff.json")));
+    }
+
+    private void assertTamperedAuditFailsVerification(Path sourceOutput, String tamper) throws Exception {
+        Path tamperedOutput = tempDir.resolve("tampered-" + tamper);
+        Files.createDirectories(tamperedOutput);
+        Files.copy(sourceOutput.resolve("summary.json"), tamperedOutput.resolve("summary.json"));
+        List<String> lines = new ArrayList<>(Files.readAllLines(
+                sourceOutput.resolve("audit.jsonl"), StandardCharsets.UTF_8));
+
+        switch (tamper) {
+            case "edit" -> {
+                ObjectNode record = (ObjectNode) MAPPER.readTree(lines.getFirst());
+                ((ObjectNode) record.get("verdict")).put("key", "edited-key");
+                lines.set(0, MAPPER.writeValueAsString(record));
+            }
+            case "delete" -> lines.remove(1);
+            case "reorder" -> Collections.swap(lines, 0, 1);
+            case "truncate" -> lines.removeLast();
+            default -> throw new IllegalArgumentException("Unknown tampering case: " + tamper);
+        }
+        Files.write(tamperedOutput.resolve("audit.jsonl"), lines, StandardCharsets.UTF_8);
+
+        CliRun result = runCliArgs("verify", "--out", tamperedOutput.toString());
+        assertEquals(1, result.exitCode(), "Tampering case should fail: " + tamper);
+        assertTrue(result.stderr().contains("Audit verification failed"), result.stderr());
+    }
+
     private static int runCli(Path input, Path policy, Path outDir) {
+        return runCliArgs(
+                "--input", input.toString(),
+                "--policy", policy.toString(),
+                "--out", outDir.toString()
+        ).exitCode();
+    }
+
+    private static CliRun runCliArgs(String... args) {
         ByteArrayOutputStream stdout = new ByteArrayOutputStream();
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
         VoiceGuardCli cli = new VoiceGuardCli(
@@ -171,10 +306,10 @@ class VoiceGuardCliEndToEndTest {
                 new PrintStream(stdout, true, StandardCharsets.UTF_8),
                 new PrintStream(stderr, true, StandardCharsets.UTF_8)
         );
-        return cli.run(new String[]{
-                "--input", input.toString(),
-                "--policy", policy.toString(),
-                "--out", outDir.toString()
-        });
+        int exitCode = cli.run(args);
+        return new CliRun(exitCode, stdout.toString(StandardCharsets.UTF_8), stderr.toString(StandardCharsets.UTF_8));
+    }
+
+    private record CliRun(int exitCode, String stdout, String stderr) {
     }
 }

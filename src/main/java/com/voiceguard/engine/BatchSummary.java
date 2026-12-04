@@ -19,7 +19,9 @@ public record BatchSummary(
         int totalVerdicts,
         Map<String, Integer> verdictCounts,
         Map<String, Integer> findingsByRule,
-        List<String> conflictedBorrowers) {
+        List<String> conflictedBorrowers,
+        String auditHeadHash,
+        int auditRecordCount) {
 
     public BatchSummary {
         if (policyVersion == null || policyVersion.isBlank()) {
@@ -30,5 +32,11 @@ public record BatchSummary(
         verdictCounts = Collections.unmodifiableMap(new LinkedHashMap<>(verdictCounts));
         findingsByRule = Collections.unmodifiableMap(new LinkedHashMap<>(findingsByRule));
         conflictedBorrowers = DefensiveCopies.copyList(conflictedBorrowers, "conflictedBorrowers");
+        if (auditHeadHash == null || !auditHeadHash.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("auditHeadHash must be a lowercase SHA-256 hash");
+        }
+        if (auditRecordCount < 0) {
+            throw new IllegalArgumentException("auditRecordCount must be >= 0");
+        }
     }
 }

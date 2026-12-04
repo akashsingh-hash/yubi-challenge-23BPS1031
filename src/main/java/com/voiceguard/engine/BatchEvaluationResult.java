@@ -13,11 +13,20 @@ import java.util.Objects;
 public record BatchEvaluationResult(
         List<CallVerdict> verdicts,
         BatchSummary summary,
-        IngestionBatch ingestionBatch) {
+        IngestionBatch ingestionBatch,
+        List<AuditRecord> auditRecords) {
 
     public BatchEvaluationResult {
         verdicts = DefensiveCopies.copyList(verdicts, "verdicts");
         Objects.requireNonNull(summary, "summary must not be null");
         Objects.requireNonNull(ingestionBatch, "ingestionBatch must not be null");
+        auditRecords = DefensiveCopies.copyList(auditRecords, "auditRecords");
+        String actualHead = auditRecords.isEmpty()
+                ? AuditLog.genesisHash()
+                : auditRecords.getLast().recordHash();
+        if (auditRecords.size() != summary.auditRecordCount()
+                || !actualHead.equals(summary.auditHeadHash())) {
+            throw new IllegalArgumentException("audit records must match summary metadata");
+        }
     }
 }
