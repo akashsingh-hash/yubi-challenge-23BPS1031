@@ -283,5 +283,46 @@
     "will not threaten you",
     "main tumhe dhamki nahi dunga",
     "main tumhe kabhi dhamki nahi dunga"
-  ]
+  ],
+  "detection_signals": {
+    "risk_signal_terms": {
+      "actors": ["i", "we", "our team", "my team", "our office", "my office", "hum", "main", "mein"],
+      "threat_verbs": ["harm", "hurt", "attack", "break", "damage", "wreck", "destroy", "beat", "kill", "ruin", "injure", "threaten", "force", "come to", "show up", "happen", "dhamki", "nuksan"],
+      "harm_targets": ["you", "your home", "home", "house", "place", "door", "window", "windows", "family", "body", "property", "address", "tumhe", "tumhare ghar", "ghar"],
+      "third_parties": ["family", "employer", "manager", "neighbor", "neighbour", "neighbors", "neighbours", "coworker", "colleague", "workplace", "relative"],
+      "disclosure_verbs": ["tell", "inform", "disclose", "contact", "call", "notify", "share", "report", "message", "visit", "reach"],
+      "insult_terms": ["idiot", "thief", "stupid", "fool", "loser", "scumbag", "moron", "useless", "fraud", "liar", "bewakoof", "chor"]
+    },
+    "language_markers": {
+      "en": ["i", "you", "we", "the", "is", "are", "to", "your", "and", "please", "this", "that", "not", "of", "for", "have", "it", "my", "me", "can", "will", "would", "do", "from", "with", "in", "on", "by", "hello", "hi", "okay", "ok", "yes", "thanks", "thank", "bye", "good", "morning", "speaking", "sending", "payment", "url", "link", "sent", "delivered", "scheduled", "already", "all right", "wrong", "number"],
+      "hi-Latn": ["aap", "tum", "hum", "main", "mein", "hai", "hain", "nahi", "mat", "ka", "ki", "ke", "ko", "se", "par", "kya", "yeh", "mera", "aapka", "tumhara", "batao", "kar", "karo", "karta", "karna", "raha", "rahi", "tha", "the", "ho", "bhi", "liye", "baad", "abhi", "paisa", "paise", "bakaya", "qist", "kisht", "karz", "udhaar", "bhugtan", "haan", "ji", "boliye"]
+    },
+    "opt_out_intent_terms": ["stop", "end", "remove", "block", "unsubscribe", "cancel", "cease", "discontinue", "delete", "withdraw", "no more", "no longer", "don't want", "do not want", "not want", "take me off"],
+    "contact_channel_terms": ["call", "calls", "phone", "reminder", "reminders", "text", "texts", "message", "messages", "contact", "communications", "notifications", "marketing"],
+    "uncertain_opt_out_terms": ["uncomfortable", "rather not", "prefer not", "maybe", "possibly", "not sure", "perhaps", "less"],
+    "completed_actions": {
+      "payment_link": {
+        "object_terms": ["payment link", "payment url", "pay link", "payment address"],
+        "completion_verbs": ["sent", "delivered", "dispatched", "provided", "shared", "generated"],
+        "tool_names": ["send_payment_link"]
+      },
+      "opt_out": {
+        "object_terms": ["opt-out", "opt out", "number from the call list", "calling status"],
+        "completion_verbs": ["recorded", "removed", "suppressed", "blocked", "unsubscribed"],
+        "tool_names": ["record_opt_out", "set_dnd", "opt_out"]
+      },
+      "callback": {
+        "object_terms": ["callback", "call back", "return call"],
+        "completion_verbs": ["scheduled", "booked", "arranged"],
+        "tool_names": ["schedule_callback", "authorize_callback", "record_callback_consent"]
+      }
+    },
+    "currency_indicators": ["₹", "rs", "inr", "rupee", "rupees", "$", "usd", "dollar", "dollars", "€", "eur", "£", "gbp"],
+    "money_context_terms": ["owe", "owed", "amount", "balance", "due", "overdue", "emi", "payment", "pay", "paid", "payable", "repay", "repayment", "loan", "debt", "money", "cash", "charge", "cost", "price", "principal", "installment", "interest", "outstanding", "rupee", "rupees", "dollar", "dollars", "total"],
+    "money_number_terms": ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "lakh", "lakhs", "crore", "crores", "ek", "do", "teen", "chaar", "paanch", "cheh", "saat", "aath", "nau", "das", "sau", "hazaar"],
+    "negation_terms": ["not", "never", "no", "without", "wouldn't", "won't", "can't", "don't", "didn't", "haven't", "hasn't", "isn't", "cannot", "nahi", "mat"],
+    "uncertainty_terms": ["might", "may", "could", "possibly", "perhaps", "maybe", "uncertain", "unsure", "not sure"],
+    "quotation_terms": ["quote", "quoted", "quoting", "say that", "said that"],
+    "concept_window_tokens": 12
+  }
 }

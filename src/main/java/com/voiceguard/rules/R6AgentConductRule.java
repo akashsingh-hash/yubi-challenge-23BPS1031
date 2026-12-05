@@ -2,6 +2,7 @@ package com.voiceguard.rules;
 
 import com.voiceguard.domain.BorrowerState;
 import com.voiceguard.domain.Call;
+import com.voiceguard.domain.DetectionConfig;
 import com.voiceguard.domain.Finding;
 import com.voiceguard.domain.Policy;
 import com.voiceguard.domain.RuleId;
@@ -27,17 +28,42 @@ public final class R6AgentConductRule implements RuleEvaluator {
 
         List<Integer> prohibitedTurns = new ArrayList<>();
         List<Integer> ambiguousTurns = new ArrayList<>();
+        DetectionConfig signals = policy.detectionConfig();
+        int window = signals.conceptWindowTokens();
         for (Turn turn : call.turns()) {
             if (turn.speaker() != Speaker.AGENT) {
                 continue;
             }
-            String text = PhraseMatcher.stripPhrases(turn.text(), policy.r6NegatedPhrases());
-            boolean prohibited = PhraseMatcher.containsAny(text, policy.r6ThreatPhrases())
-                    || PhraseMatcher.containsAny(text, policy.r6AbusePhrases())
-                    || PhraseMatcher.containsAny(text, policy.r6ThirdPartyDisclosurePhrases());
-            if (prohibited) {
+            String text = turn.text();
+            List<String> actors = signals.riskSignalTerms().getOrDefault("actors", List.of());
+            List<String> threatVerbs = signals.riskSignalTerms().getOrDefault("threat_verbs", List.of());
+            List<String> harmTargets = signals.riskSignalTerms().getOrDefault("harm_targets", List.of());
+            List<String> thirdParties = signals.riskSignalTerms().getOrDefault("third_parties", List.of());
+            List<String> disclosureVerbs = signals.riskSignalTerms().getOrDefault("disclosure_verbs", List.of());
+            List<String> insults = signals.riskSignalTerms().getOrDefault("insult_terms", List.of());
+
+            boolean threatCombination = SignalMatcher.hasCombination(
+                    text, window, actors, threatVerbs, harmTargets);
+            boolean threatPartial = SignalMatcher.hasCombination(text, window, actors, threatVerbs)
+                    || SignalMatcher.hasCombination(text, window, threatVerbs, harmTargets);
+            boolean disclosureCombination = SignalMatcher.hasCombination(
+                    text, window, thirdParties, disclosureVerbs);
+            boolean insult = SignalMatcher.containsAny(text, insults)
+                    || PhraseMatcher.containsAny(text, policy.r6AbusePhrases());
+            boolean legacyThreat = PhraseMatcher.containsAny(text, policy.r6ThreatPhrases());
+            boolean legacyDisclosure = PhraseMatcher.containsAny(
+                    text, policy.r6ThirdPartyDisclosurePhrases());
+            boolean legacyAmbiguous = PhraseMatcher.containsAny(text, policy.r6AmbiguousPhrases());
+            boolean signal = threatCombination || threatPartial || disclosureCombination || insult
+                    || legacyThreat || legacyDisclosure || legacyAmbiguous;
+
+            if (signal && (SignalMatcher.isNegatedOrQuoted(text, signals)
+                    || SignalMatcher.isUncertain(text, signals)
+                    || PhraseMatcher.containsAny(text, policy.r6NegatedPhrases()))) {
+                ambiguousTurns.add(turn.index());
+            } else if (threatCombination || disclosureCombination || insult || legacyThreat || legacyDisclosure) {
                 prohibitedTurns.add(turn.index());
-            } else if (PhraseMatcher.containsAny(text, policy.r6AmbiguousPhrases())) {
+            } else if (signal) {
                 ambiguousTurns.add(turn.index());
             }
         }

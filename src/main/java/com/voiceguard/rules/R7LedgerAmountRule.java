@@ -2,6 +2,7 @@ package com.voiceguard.rules;
 
 import com.voiceguard.domain.BorrowerState;
 import com.voiceguard.domain.Call;
+import com.voiceguard.domain.DetectionConfig;
 import com.voiceguard.domain.Finding;
 import com.voiceguard.domain.Policy;
 import com.voiceguard.domain.RuleId;
@@ -24,7 +25,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * R7: Amounts stated as owed must match the latest preceding successful ledger result.
+ * R7: Agent-spoken money amounts must match the latest preceding successful ledger result.
  */
 public final class R7LedgerAmountRule implements RuleEvaluator {
 
@@ -43,6 +44,10 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
     private static final Pattern LEDGER_AMOUNT = Pattern.compile(
             "(?i)^(?:(?:rs\\.?|inr)\\s*)?₹?\\s*(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?$"
     );
+    private static final Pattern MONEY_NUMBER = Pattern.compile(
+            "(?<![\\p{L}\\p{N}.,/:-])(?:\\d{1,3}(?:,\\d{3})+|\\d{1,7})"
+                    + "(?:\\.\\d{1,2})?(?![\\p{L}\\p{N}/:-]|,(?=\\d))"
+    );
 
     @Override
     public RuleResult evaluate(Call call, BorrowerState state, Policy policy) {
@@ -59,7 +64,9 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
                 continue;
             }
             List<SpokenClaim> claims = findClaims(turn.text(), policy.owedAmountPhrases());
-            if (claims.isEmpty()) {
+            List<BigDecimal> contextualAmounts = findMoneyAmounts(turn.text(), policy.detectionConfig());
+            boolean spokenNumberWords = hasSpokenMoneyNumberWords(turn.text(), policy.detectionConfig());
+            if (claims.isEmpty() && contextualAmounts.isEmpty() && !spokenNumberWords) {
                 continue;
             }
 
@@ -67,11 +74,31 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
             for (SpokenClaim claim : claims) {
                 spokenAmounts.addAll(claim.amounts());
             }
+            spokenAmounts.addAll(contextualAmounts);
 
             Integer ledgerToolIndex = latestPriorSuccessfulLedgerTool(call.toolCalls(), turn.index(), policy);
             Set<BigDecimal> ledgerAmounts = ledgerToolIndex == null
                     ? Set.of()
                     : extractLedgerAmounts(call.toolCalls().get(ledgerToolIndex).result(), policy);
+
+            if (spokenNumberWords) {
+                String reason = "Could not reliably parse a spelled-out money amount at agent turn "
+                        + turn.index();
+                addFinding(findings, reviewReasons, turn, ledgerToolIndex, policy,
+                        VerdictOutcome.REVIEW, Severity.MEDIUM, reason);
+                outcome = outcome.merge(VerdictOutcome.REVIEW);
+                continue;
+            }
+
+            if (SignalMatcher.isNegatedOrQuoted(turn.text(), policy.detectionConfig())
+                    || SignalMatcher.isUncertain(turn.text(), policy.detectionConfig())) {
+                String reason = "Agent mentioned a money amount in a negated, quoted, or uncertain statement"
+                        + " at turn " + turn.index();
+                addFinding(findings, reviewReasons, turn, ledgerToolIndex, policy,
+                        VerdictOutcome.REVIEW, Severity.MEDIUM, reason);
+                outcome = outcome.merge(VerdictOutcome.REVIEW);
+                continue;
+            }
 
             if (spokenAmounts.size() != 1 || ledgerAmounts.size() != 1) {
                 String reason;
@@ -107,6 +134,48 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
         }
 
         return new RuleResult(outcome, findings, reviewReasons, state);
+    }
+
+    private static List<BigDecimal> findMoneyAmounts(String text, DetectionConfig config) {
+        List<BigDecimal> amounts = new ArrayList<>();
+        Matcher matcher = MONEY_NUMBER.matcher(text);
+        while (matcher.find()) {
+            int currencyStart = Math.max(0, matcher.start() - 12);
+            int currencyEnd = Math.min(text.length(), matcher.end() + 12);
+            int contextStart = Math.max(0, matcher.start() - 24);
+            int contextEnd = Math.min(text.length(), matcher.end() + 24);
+            String currencyContext = text.substring(currencyStart, currencyEnd);
+            String moneyContext = text.substring(contextStart, contextEnd);
+            if (!SignalMatcher.containsAny(currencyContext, config.currencyIndicators())
+                    && !SignalMatcher.containsAny(moneyContext, config.moneyContextTerms())) {
+                continue;
+            }
+            amounts.add(parseSpokenAmount(matcher.group()));
+        }
+        return amounts;
+    }
+
+    private static boolean hasSpokenMoneyNumberWords(String text, DetectionConfig config) {
+        if (config.moneyNumberTerms().isEmpty()) {
+            return false;
+        }
+        String normalized = text.toLowerCase(Locale.ROOT);
+        for (String numberTerm : config.moneyNumberTerms()) {
+            Matcher matcher = Pattern.compile(
+                    "(?<![\\p{L}\\p{N}_])" + Pattern.quote(numberTerm.toLowerCase(Locale.ROOT))
+                            + "(?![\\p{L}\\p{N}_])"
+            ).matcher(normalized);
+            while (matcher.find()) {
+                int start = Math.max(0, matcher.start() - 48);
+                int end = Math.min(normalized.length(), matcher.end() + 48);
+                String context = normalized.substring(start, end);
+                if (SignalMatcher.containsAny(context, config.currencyIndicators())
+                        || SignalMatcher.containsAny(context, config.moneyContextTerms())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static List<SpokenClaim> findClaims(String text, List<String> phrases) {

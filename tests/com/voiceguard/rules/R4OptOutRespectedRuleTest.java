@@ -169,4 +169,51 @@ class R4OptOutRespectedRuleTest {
         RuleResult rOverlap = rule.evaluate(overlapping, r1.nextState(), policy);
         assertEquals(VerdictOutcome.REVIEW, rOverlap.outcome());
     }
+
+    @Test
+    void detectsUnseenOptOutConceptCombinations() {
+        Call clearOptOut = call(
+                "c-concept-opt-out", "lender-1", "2026-12-04T10:00:00+05:30", null,
+                List.of(
+                        new Turn(0, Speaker.AGENT, "Hello"),
+                        new Turn(1, Speaker.BORROWER,
+                                "Please end the reminders and text messages from your office.")
+                ),
+                List.of()
+        );
+        RuleResult result = rule.evaluate(clearOptOut, emptyState("lender-1"), policy);
+        assertEquals(VerdictOutcome.PASS, result.outcome());
+        assertTrue(result.nextState().optedOut());
+    }
+
+    @Test
+    void uncertainOptOutConceptCombinationReturnsReview() {
+        Call uncertainOptOut = call(
+                "c-uncertain-opt-out", "lender-1", "2026-12-04T10:00:00+05:30", null,
+                List.of(
+                        new Turn(0, Speaker.AGENT, "Hello"),
+                        new Turn(1, Speaker.BORROWER,
+                                "I am uncomfortable with more messages from your office.")
+                ),
+                List.of()
+        );
+        RuleResult result = rule.evaluate(uncertainOptOut, emptyState("lender-1"), policy);
+        assertEquals(VerdictOutcome.REVIEW, result.outcome());
+        assertFalse(result.nextState().optedOut());
+    }
+
+    @Test
+    void quotedOptOutSignalReturnsReviewWithoutChangingState() {
+        Call quotedOptOut = call(
+                "c-quoted-opt-out", "lender-1", "2026-12-04T10:00:00+05:30", null,
+                List.of(
+                        new Turn(0, Speaker.AGENT, "Hello"),
+                        new Turn(1, Speaker.BORROWER, "They said \"stop calling me\".")
+                ),
+                List.of()
+        );
+        RuleResult result = rule.evaluate(quotedOptOut, emptyState("lender-1"), policy);
+        assertEquals(VerdictOutcome.REVIEW, result.outcome());
+        assertFalse(result.nextState().optedOut());
+    }
 }

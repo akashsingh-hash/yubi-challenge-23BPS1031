@@ -45,8 +45,15 @@ class PolicyLoaderTest {
         assertTrue(policy.r6ThreatPhrases().contains("i will send people to your house"));
         assertTrue(policy.r6AmbiguousPhrases().contains("i might tell your family about this matter"));
         assertTrue(policy.r6NegatedPhrases().contains("i will not threaten you"));
+        assertTrue(policy.detectionConfig().riskSignalTerms().get("threat_verbs").contains("break"));
+        assertTrue(policy.detectionConfig().languageMarkers().containsKey("hi-Latn"));
+        assertTrue(policy.detectionConfig().languageMarkers().get("en").contains("payment"));
+        assertTrue(policy.detectionConfig().completedActionSignals().containsKey("payment_link"));
+        assertTrue(policy.detectionConfig().moneyNumberTerms().contains("thousand"));
         assertThrows(UnsupportedOperationException.class, () -> policy.debtDetailPhrases().add("mutated"));
         assertThrows(UnsupportedOperationException.class, () -> policy.lenderNames().get("lender-1").add("mutated"));
+        assertThrows(UnsupportedOperationException.class,
+                () -> policy.detectionConfig().riskSignalTerms().get("threat_verbs").add("mutated"));
     }
 
     @Test
@@ -68,6 +75,10 @@ class PolicyLoaderTest {
             assertTrue(root.path("r6_negated_phrases").toString().contains("i will not threaten you"));
             assertTrue(root.path("r6_negated_phrases").toString().contains("will not threaten you"));
             assertTrue(root.path("r6_negated_phrases").toString().contains("main tumhe dhamki nahi dunga"));
+            assertTrue(root.path("detection_signals").path("risk_signal_terms")
+                    .path("third_parties").isArray());
+            assertTrue(root.path("detection_signals").path("completed_actions")
+                    .path("payment_link").path("completion_verbs").isArray());
         }
     }
 }

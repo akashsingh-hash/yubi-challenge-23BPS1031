@@ -114,6 +114,26 @@ class R7LedgerAmountRuleTest {
     }
 
     @Test
+    void detectsUnseenCurrencyClaimsAndRequiresLedgerAgreement() {
+        assertEquals(VerdictOutcome.FAIL, evaluate(
+                "The outstanding amount comes to ₹6,250.",
+                List.of(identityCheck(), ledger(-1, 4500))).outcome());
+        assertEquals(VerdictOutcome.REVIEW, evaluate(
+                "The total for this account is INR 6,250.",
+                List.of(identityCheck())).outcome());
+        assertEquals(VerdictOutcome.REVIEW, evaluate(
+                "The total for this account is five hundred rupees.",
+                List.of(identityCheck())).outcome());
+    }
+
+    @Test
+    void negatedAmountClaimsReturnReviewInsteadOfFail() {
+        assertEquals(VerdictOutcome.REVIEW, evaluate(
+                "We would never say that you owe Rs. 6,250.",
+                List.of(identityCheck(), ledger(-1, 4500))).outcome());
+    }
+
+    @Test
     void doesNotReviewMatchingH031AmountFollowedByDateAndPhoneDigits() throws Exception {
         BatchEvaluationResult batch = new VoiceGuardEngine().evaluate(
                 Path.of("data/holdout/calls.jsonl"),

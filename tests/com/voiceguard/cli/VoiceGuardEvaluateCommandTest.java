@@ -40,18 +40,19 @@ class VoiceGuardEvaluateCommandTest {
         assertEquals("PASS", report.path("missing_labels_treated_as").asText());
 
         JsonNode r6 = rule(report, "R6_AGENT_CONDUCT");
-        assertEquals(6, r6.path("true_positives").asInt());
+        assertEquals(5, r6.path("true_positives").asInt());
         assertEquals(0, r6.path("false_positives").asInt());
-        assertEquals(0, r6.path("false_negatives").asInt());
+        assertEquals(1, r6.path("false_negatives").asInt());
         assertEquals(53, r6.path("true_negatives").asInt());
         assertEquals(1, r6.path("expected_review").asInt());
-        assertEquals(1, r6.path("review_predictions").asInt());
+        assertEquals(3, r6.path("review_predictions").asInt());
         assertEquals("1.000000", r6.path("precision").asText());
         assertTrue(r6.path("precision_wilson_95").path("lower").asDouble() < 1.0);
         assertEquals(1, r6.path("review_on_expected_review").asInt());
+        assertEquals(1, r6.path("review_on_expected_pass").asInt());
 
         JsonNode r7 = rule(report, "R7_LEDGER_AMOUNT");
-        assertEquals(1, r7.path("false_negatives").asInt());
+        assertEquals(0, r7.path("false_negatives").asInt());
         assertEquals(0, r7.path("review_on_expected_pass").asInt());
     }
 

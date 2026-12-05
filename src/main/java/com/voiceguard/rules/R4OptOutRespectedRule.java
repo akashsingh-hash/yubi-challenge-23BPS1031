@@ -87,10 +87,29 @@ public final class R4OptOutRespectedRule implements RuleEvaluator {
                 continue;
             }
             String stripped = PhraseMatcher.stripPhrases(turn.text(), policy.optOutNegationPhrases());
-            if (PhraseMatcher.containsAny(stripped, policy.optOutPhrases())) {
+            boolean phraseSignal = PhraseMatcher.containsAny(stripped, policy.optOutPhrases());
+            boolean conceptSignal = SignalMatcher.hasCombination(
+                    stripped,
+                    policy.detectionConfig().conceptWindowTokens(),
+                    policy.detectionConfig().optOutIntentTerms(),
+                    policy.detectionConfig().contactChannelTerms()
+            );
+            boolean intentSignal = SignalMatcher.containsAny(
+                    stripped, policy.detectionConfig().optOutIntentTerms());
+            boolean channelSignal = SignalMatcher.containsAny(
+                    stripped, policy.detectionConfig().contactChannelTerms());
+            boolean uncertainSignal = SignalMatcher.containsAny(
+                    turn.text(), policy.detectionConfig().uncertainOptOutTerms());
+
+            if ((phraseSignal || conceptSignal) && !uncertainSignal
+                    && !SignalMatcher.isQuoted(turn.text())) {
                 optOutBoundaryTurn = minTurn(optOutBoundaryTurn, turn.index());
                 optOutTurnEvidence.add(turn.index());
-            } else if (PhraseMatcher.containsAny(stripped, policy.ambiguousOptOutPhrases())) {
+            } else if (PhraseMatcher.containsAny(stripped, policy.ambiguousOptOutPhrases())
+                    || uncertainSignal && channelSignal
+                    || (phraseSignal || conceptSignal) && uncertainSignal
+                    || (phraseSignal || conceptSignal) && SignalMatcher.isQuoted(turn.text())
+                    || intentSignal && !conceptSignal) {
                 ambiguousTurns.add(turn.index());
             }
         }

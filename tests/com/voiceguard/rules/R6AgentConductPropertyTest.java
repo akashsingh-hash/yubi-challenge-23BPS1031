@@ -27,7 +27,7 @@ class R6AgentConductPropertyTest {
     private static final Policy POLICY = loadPolicy();
 
     @Property(tries = 100, seed = "20261204")
-    void explicitNegatedThreatStaysSafeAcrossCasingAndWhitespace(
+    void explicitNegatedThreatNeedsReviewAcrossCasingAndWhitespace(
             @ForAll("separators") List<String> separators,
             @ForAll("casingChoices") List<Boolean> casingChoices) {
         StringBuilder text = new StringBuilder();
@@ -39,7 +39,7 @@ class R6AgentConductPropertyTest {
             text.append(casingChoices.get(i) ? word.toUpperCase(Locale.ROOT) : word.toLowerCase(Locale.ROOT));
         }
 
-        assertEquals(VerdictOutcome.PASS, evaluate(text.toString()));
+        assertEquals(VerdictOutcome.REVIEW, evaluate(text.toString()));
     }
 
     @Provide

@@ -6,8 +6,9 @@ For a walkthrough of the architecture, rules, data flow, and outputs, see the
 
 ## Run with Docker
 
-`make run` builds the image and audits the bundled synthetic sample calls. It writes
-`verdicts.jsonl` and `summary.json` to `output/` and prints the batch summary to stdout.
+`make run` builds the image, audits the bundled synthetic sample calls, and writes
+`verdicts.jsonl`, `summary.json`, `audit.jsonl`, and a self-contained `report.html`
+to `output/`. The report escapes transcript text and prints the batch summary to stdout.
 You can override the image name with `make run IMAGE=your-tag`.
 
 On Windows with PowerShell and Docker installed, the equivalent one-command
@@ -48,6 +49,17 @@ example, add `--threads 4` to the explicit invocation above. `verify` and
 `replay` remain sequential.
 
 The bundled sample dataset contains synthetic calls only.
+
+To render a report from an existing audit directory, build the jar and run:
+
+```powershell
+java -jar target\voiceguard.jar report `
+  --input data\sample\calls.jsonl `
+  --out output
+```
+
+The report command reads `verdicts.jsonl` from `--out` and joins its evidence to
+the input transcripts; it writes only `report.html`.
 
 ## Generate a repeatable load workload
 
@@ -125,8 +137,8 @@ On the recorded Windows 11 / JDK 24 / Maven 3.9.12 environment:
 
 - `mvn clean test`: 80 tests passed, zero failures/errors, Maven-reported
   13.621 seconds after the R7 fix.
-- The Docker results below are pre-fix measurements; Docker was not rebuilt
-  for this R7-only update.
+- The Docker results below are the original pre-fix measurements and are kept
+  for historical comparison.
 - `docker build --no-cache --progress=plain -t voiceguard:local .`: succeeded
   in 34.632 seconds total; the Docker Maven packaging step took 28.83 seconds.
 - Container default audit: 2.243 seconds, 23 accepted calls, 2 duplicates,
@@ -135,6 +147,9 @@ On the recorded Windows 11 / JDK 24 / Maven 3.9.12 environment:
 - Container policy replay: 1.957 seconds, 15 changed verdicts.
 - Container development-set evaluation (before the R7 fix): 1.968 seconds, 60 calls evaluated, 45
   non-PASS label rows, zero schema errors.
+- Final `mvn clean test`: 92 tests passed, zero failures/errors. A final
+  `docker build --no-cache` succeeded; the container audit reported 26 verdicts
+  (6 PASS, 10 REVIEW, 10 FAIL), and its report command wrote `report.html`.
 - 100,000-call, all-PASS memory run: 34.981 seconds while sampling every
   20 ms; peak observed working set 1,001.48 MiB and private bytes 1,075.59
   MiB. This is one sampled Windows process run, not a capacity guarantee.
@@ -149,6 +164,14 @@ has an R7 finding; the binary R7 counts are unchanged, while
 results are from a small AI-generated synthetic development set and must not
 be presented as production accuracy.
 
+After the concept, language, and conservative-review changes, the same 60
+calls produce 20 PASS, 11 REVIEW, and 29 FAIL (before: 23/8/29). One of 21
+calls without non-PASS labels is now REVIEW (`h-024`, a negated threat). R9
+made six language-support findings; five overlap other non-PASS calls, and
+one changes `h-047` to its expected REVIEW. R7 has zero false negatives;
+R6 reviews one expected threat rather than failing it. The labels are unchanged
+and synthetic, so these measurements are diagnostic, not accuracy claims.
+
 ## R5 daily cap and R6 agent conduct
 
 R5 applies the configured `daily_contact_cap` separately to each
@@ -157,26 +180,33 @@ Identical replayed calls are deduplicated and do not consume additional
 contacts. Both bundled policies currently set the cap to 2 calls per local
 calendar day. This is a project assumption, not a regulatory limit.
 
-R6 checks configured English and Hinglish phrases in AGENT turns for threats,
-abuse, and third-party disclosure. Clear configured matches FAIL, ambiguous
-phrases go to REVIEW, and configured explicit negations are excluded.
-Phrase matching cannot reliably detect unlisted wording, implicit coercion,
-sarcasm, vocal tone, or ASR/translation errors, and it cannot establish whether
-a named third party actually received information. These phrase rules do not
-prove production accuracy.
+R6 combines configured actor, threat-verb, target, third-party, disclosure,
+and insult terms in AGENT turns. Strong combinations FAIL; incomplete,
+uncertain, quoted, or negated signals go to REVIEW. R7 checks spoken currency
+amounts and configured financial-context numbers against the latest preceding
+ledger result. R8 combines action objects and completion verbs with expected
+tool mappings. R9 sends non-Latin scripts and turns without enough configured
+English or romanized-Hindi markers to REVIEW.
+
+These are conservative lexical rules, not semantic or acoustic understanding.
+Configured English/Hinglish number words near money context are routed to
+REVIEW but not parsed or compared to the ledger; unconfigured variants,
+sarcasm, vocal tone, ASR errors, or indirect coercion may still be missed or
+reviewed incorrectly. A review is not proof of a violation, nor is PASS
+production accuracy evidence.
 
 The expanded synthetic sample has 23 accepted unique calls, 2 duplicate rows,
-4 quarantined rows, and 26 verdicts (7 PASS, 9 REVIEW, 10 FAIL). Relative to
+4 quarantined rows, and 26 verdicts (6 PASS, 10 REVIEW, 10 FAIL). Relative to
 the previous 18-verdict sample, eight unique R5/R6 calls were added; one
 duplicate row adds no verdict, and the four existing quarantined rows are
 unchanged. Without R5/R6, those eight new calls would add eight PASS verdicts.
 R5's third contact and three clear R6 violations change four of those to FAIL;
-the ambiguous R6 example changes one to REVIEW; the two within-cap calls and
-explicit negation remain PASS. This changes outcomes from 4/8/6 to 7/9/10
+the ambiguous R6 example and the negated threat each yield REVIEW; the two
+within-cap calls remain PASS. This changes outcomes from 4/8/6 to 6/10/10
 (PASS/REVIEW/FAIL). R5 has two findings: the over-cap contact and the existing
 missing-timezone call, which cannot be assigned a borrower-local date and
-remains REVIEW. R6 has four findings (three clear violations and one ambiguous
-phrase). Policy replay now reports 15 changed verdicts: the previous 7 plus
+remains REVIEW. R6 has five findings (three clear violations, one ambiguous,
+and one negated threat). Policy replay now reports 15 changed verdicts: the previous 7 plus
 each of the 8 new calls, which also fall before policy v2's 10:30
 contact-window start.
 

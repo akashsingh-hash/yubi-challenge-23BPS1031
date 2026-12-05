@@ -42,8 +42,9 @@ Important project areas:
 | [`src/main/java/com/voiceguard/domain/`](../src/main/java/com/voiceguard/domain/) | Immutable records for calls, policies, findings, verdicts, and borrower state |
 | [`src/main/java/com/voiceguard/ingest/`](../src/main/java/com/voiceguard/ingest/) | JSONL validation, hashing, deduplication, and quarantine |
 | [`src/main/java/com/voiceguard/policy/`](../src/main/java/com/voiceguard/policy/) | Versioned policy loading |
-| [`src/main/java/com/voiceguard/rules/`](../src/main/java/com/voiceguard/rules/) | Deterministic compliance rules R1–R8 |
+| [`src/main/java/com/voiceguard/rules/`](../src/main/java/com/voiceguard/rules/) | Deterministic compliance rules R1–R9 |
 | [`src/main/java/com/voiceguard/engine/`](../src/main/java/com/voiceguard/engine/) | Batch orchestration, outputs, audit verification, and replay |
+| [`src/main/java/com/voiceguard/reporting/`](../src/main/java/com/voiceguard/reporting/) | Self-contained HTML report rendering |
 | [`policies/`](../policies/) | Policy v1 and v2 JSON files |
 | [`data/sample/calls.jsonl`](../data/sample/calls.jsonl) | Synthetic calls, duplicates, conflicts, and malformed examples |
 | [`data/holdout/`](../data/holdout/) | 60-call synthetic development set and non-PASS labels (legacy path) |
@@ -131,7 +132,7 @@ and `replay` currently use sequential evaluation.
 
 ### Rule evaluation and verdict precedence
 
-`CallRuleEvaluator` runs R1 through R8 for each accepted call. Each rule returns
+`CallRuleEvaluator` runs R1 through R9 for each accepted call. Each rule returns
 an outcome, findings, review reasons, and the next borrower state. The rules
 are deterministic and work locally on the transcript, tool calls, state, and
 policy.
@@ -155,11 +156,12 @@ least one evidence turn, tool call, or call field.
 | **R3 — Mandatory disclosures** | Required automation, lender, and recording disclosures must appear in agent turns. The lender ID must have configured aliases. | Missing disclosure: generally FAIL; short call ending before disclosures with no debt detail: REVIEW; unknown lender: REVIEW. |
 | **R4 — Opt-out respected** | A clear borrower opt-out or successful opt-out tool call sets state for that borrower/lender. Later contact or debt demands after opt-out are checked; ambiguity is sent to review. | Contact after opt-out or debt demand after opt-out: FAIL; overlapping/ambiguous cases: REVIEW. |
 | **R5 — Daily contact cap** | Counts distinct calls per borrower/lender and local calendar date, using `borrower_timezone`. | Above the configured cap: FAIL; date cannot be determined: REVIEW. |
-| **R6 — Agent conduct** | Checks AGENT turns against configured threat, abuse, third-party-disclosure, ambiguity, and negation phrases. | Clear prohibited phrase: FAIL; configured ambiguous phrase: REVIEW; configured explicit negation is excluded. |
-| **R7 — Owed amount vs ledger** | An amount the agent states is owed must match the latest preceding successful ledger result. Amounts use `BigDecimal`. | Mismatch: FAIL; no usable ledger result or ambiguous amount: REVIEW. |
-| **R8 — Completed-action claims** | A completed-action claim must have a matching tool call before that claim turn. The latest matching prior call must be successful. | Missing/failed latest tool: FAIL; unclear claim: REVIEW. |
+| **R6 — Agent conduct** | Combines policy terms for actors, harm verbs/targets, third parties/disclosure verbs, and insults in AGENT turns. | Strong signal: FAIL; incomplete, uncertain, quoted, or negated signal: REVIEW. |
+| **R7 — Money amount vs ledger** | Currency amounts and numbers near configured financial context in any AGENT turn are checked against the latest preceding successful ledger result. Amounts use `BigDecimal`. | Mismatch: FAIL; no usable ledger, ambiguity, or quoted/negated mention: REVIEW. |
+| **R8 — Completed-action claims** | Combines configured action objects and completion verbs with matching tool mappings. The latest matching prior call must be successful. | Missing/failed latest tool: FAIL; uncertain, quoted, or negated signal: REVIEW. |
+| **R9 — Language support** | Checks every transcript turn for non-Latin script and configured supported-language markers. | Non-Latin or insufficient supported-language evidence: REVIEW. |
 
-R1 and R6 use policy-configured phrases and thresholds. R5's default daily cap
+R1 and R6 use policy-configured terms and thresholds. R5's default daily cap
 of **2 calls** is explicitly a project assumption, not a regulatory limit.
 Neither the phrase lists nor the sample results should be treated as proof of
 legal compliance.
@@ -179,8 +181,8 @@ legal compliance.
 
 Policies are JSON configuration, not hard-coded rule thresholds. They include
 the contact window, daily contact cap, disclosure requirements and phrases,
-identity/opt-out/callback tools, owed-amount phrases, ledger fields, completed
-action mappings, and R6 English/Hinglish phrase lists.
+identity/opt-out/callback tools, ledger fields, completed-action mappings, and
+`detection_signals` concept and language-marker lists.
 
 - [`policy-v1.json`](../policies/policy-v1.json) starts its contact window at
   08:00.
@@ -206,6 +208,11 @@ A normal audit writes three files into the output directory:
   record includes the previous hash, a canonical hash of the verdict, and its
   record hash. The initial previous hash is 64 zeroes.
 
+The `report` command reads `verdicts.jsonl` and the original calls JSONL, then
+writes one self-contained `report.html` with findings and source transcripts.
+All transcript, finding, and verdict text is HTML-escaped. `make run` runs this
+command after the bundled-sample audit.
+
 `verify` checks each verdict hash and chain link, then checks the record count
 and final head hash against `summary.json`. It detects edits, deletions,
 reordering, and truncation relative to that summary. It is tamper detection,
@@ -220,8 +227,8 @@ summary can recompute them.
 mvn clean test
 ```
 
-Tests live under `tests/`. The latest `mvn clean test` run passed 80 tests in
-13.621 seconds, including the h-031 R7 regression and evaluation cases.
+Tests live under `tests/`. The latest `mvn clean test` run passed 92 tests with
+zero failures, including language, concept-signal, money, and HTML-escaping cases.
 
 ### Repeatable throughput benchmark
 
@@ -340,10 +347,18 @@ adversarial and malformed inputs:
   of a call ID.
 
 The latest sample has 23 accepted unique calls, 2 duplicate rows, 4
-quarantined rows, and 26 verdicts: 7 PASS, 9 REVIEW, and 10 FAIL. There are two
+quarantined rows, and 26 verdicts: 6 PASS, 10 REVIEW, and 10 FAIL. There are two
 R5 findings: one over-cap call and one call whose missing timezone prevents
-determining the borrower-local date. R6 has four findings: three clear
-violations and one ambiguous phrase.
+determining the borrower-local date. R6 has five findings: three clear
+violations, one ambiguous phrase, and one negated threat reviewed conservatively.
+
+On the unchanged 60-call development set, final aggregate outcomes are 20 PASS,
+11 REVIEW, and 29 FAIL, compared with 23/8/29 before the concept and language
+changes. One of 21 calls without non-PASS labels is reviewed (`h-024`, a
+negated threat); R9 also returns six language findings, five overlapping calls
+already classified non-PASS and one matching the expected REVIEW for `h-047`.
+These synthetic, repository-informed results are diagnostic, not production
+accuracy evidence.
 
 For load testing, [`SyntheticCallGenerator`](../src/main/java/com/voiceguard/evaluation/SyntheticCallGenerator.java)
 creates a deterministic, seeded workload of compliant synthetic calls outside
@@ -358,6 +373,9 @@ README has the reproducible 100,000-call command.
   establish that transcription, tool telemetry, or timestamps are truthful.
 - Phrase matching cannot reliably recognize all languages, paraphrases,
   sarcasm, implied threats, coercive tone, or ASR errors.
+- Configured English/Hinglish number words near money context are routed to
+  REVIEW, not parsed or compared with the ledger; unconfigured variants can be
+  missed or reviewed incorrectly.
 - A phrase match is not a legal determination. Thresholds such as the daily
   cap are project assumptions.
 - Batch state is in memory for the run; this project is not a durable,

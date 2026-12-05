@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.voiceguard.domain.DetectionConfig;
 import com.voiceguard.domain.Policy;
 
 import java.io.IOException;
@@ -76,6 +77,7 @@ public final class PolicyLoader {
                 readStringList(root, "r6_third_party_disclosure_phrases");
         List<String> r6AmbiguousPhrases = readStringList(root, "r6_ambiguous_phrases");
         List<String> r6NegatedPhrases = readStringList(root, "r6_negated_phrases");
+        DetectionConfig detectionConfig = readDetectionConfig(root.get("detection_signals"));
 
         return new Policy(
                 version,
@@ -107,7 +109,46 @@ public final class PolicyLoader {
                 r6AbusePhrases,
                 r6ThirdPartyDisclosurePhrases,
                 r6AmbiguousPhrases,
-                r6NegatedPhrases
+                r6NegatedPhrases,
+                detectionConfig
+        );
+    }
+
+    private static DetectionConfig readDetectionConfig(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            throw new IllegalArgumentException("Missing or non-object policy field: detection_signals");
+        }
+        Map<String, DetectionConfig.ActionSignal> actionSignals = new LinkedHashMap<>();
+        JsonNode actions = node.get("completed_actions");
+        if (actions == null || !actions.isObject()) {
+            throw new IllegalArgumentException("detection_signals.completed_actions must be an object");
+        }
+        for (Map.Entry<String, JsonNode> entry : actions.properties()) {
+            JsonNode action = entry.getValue();
+            if (!action.isObject()) {
+                throw new IllegalArgumentException(
+                        "detection_signals.completed_actions[" + entry.getKey() + "] must be an object");
+            }
+            actionSignals.put(entry.getKey(), new DetectionConfig.ActionSignal(
+                    readStringList(action, "object_terms"),
+                    readStringList(action, "completion_verbs"),
+                    readStringList(action, "tool_names")
+            ));
+        }
+        return new DetectionConfig(
+                readStringListMap(node.get("risk_signal_terms"), "risk_signal_terms"),
+                readStringListMap(node.get("language_markers"), "language_markers"),
+                readStringList(node, "opt_out_intent_terms"),
+                readStringList(node, "contact_channel_terms"),
+                readStringList(node, "uncertain_opt_out_terms"),
+                actionSignals,
+                readStringList(node, "currency_indicators"),
+                readStringList(node, "money_context_terms"),
+                readStringList(node, "money_number_terms"),
+                readStringList(node, "negation_terms"),
+                readStringList(node, "uncertainty_terms"),
+                readStringList(node, "quotation_terms"),
+                requireInt(node, "concept_window_tokens")
         );
     }
 

@@ -94,7 +94,7 @@ class R8ActionClaimRuleTest {
     @Test
     void futureAndNegatedActionStatementsAreNotCompletedClaims() {
         assertEquals(VerdictOutcome.PASS, evaluate("I will send the payment link.", List.of()).outcome());
-        assertEquals(VerdictOutcome.PASS, evaluate("I have not sent the payment link.", List.of()).outcome());
+        assertEquals(VerdictOutcome.REVIEW, evaluate("I have not sent the payment link.", List.of()).outcome());
     }
 
     @Test
@@ -102,6 +102,25 @@ class R8ActionClaimRuleTest {
         CallVerdict result = evaluate("Your callback might have been scheduled.", List.of());
         assertEquals(VerdictOutcome.REVIEW, result.outcome());
         assertTrue(result.findings().stream().anyMatch(f -> f.ruleId().name().equals("R8_ACTION_CLAIM")));
+    }
+
+    @Test
+    void detectsUnseenCompletedActionConcepts() {
+        assertEquals(VerdictOutcome.FAIL, evaluate(
+                "The payment URL has already been delivered.",
+                List.of()).outcome());
+
+        ToolCall sent = new ToolCall(0, "send_payment_link", Map.of(), Map.of(), ToolStatus.SUCCESS);
+        assertEquals(VerdictOutcome.PASS, evaluate(
+                "The payment URL has already been delivered.",
+                List.of(sent)).outcome());
+    }
+
+    @Test
+    void quotedCompletedActionReturnsReviewInsteadOfFail() {
+        assertEquals(VerdictOutcome.REVIEW, evaluate(
+                "We would never say that the payment URL was already delivered.",
+                List.of()).outcome());
     }
 
     private static CallVerdict evaluate(String speech, List<ToolCall> tools) {

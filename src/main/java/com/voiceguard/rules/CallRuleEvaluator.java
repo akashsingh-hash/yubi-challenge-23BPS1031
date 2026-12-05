@@ -28,7 +28,8 @@ public final class CallRuleEvaluator {
                 new R5DailyContactCapRule(),
                 new R6AgentConductRule(),
                 new R7LedgerAmountRule(),
-                new R8ActionClaimRule()
+                new R8ActionClaimRule(),
+                new R9LanguageSupportRule()
         );
     }
 

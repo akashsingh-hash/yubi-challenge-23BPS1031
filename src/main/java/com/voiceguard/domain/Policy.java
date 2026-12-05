@@ -40,7 +40,8 @@ public record Policy(
         List<String> r6AbusePhrases,
         List<String> r6ThirdPartyDisclosurePhrases,
         List<String> r6AmbiguousPhrases,
-        List<String> r6NegatedPhrases) {
+        List<String> r6NegatedPhrases,
+        DetectionConfig detectionConfig) {
 
     public Policy {
         if (version == null || version.isBlank()) {
@@ -86,6 +87,7 @@ public record Policy(
                 r6ThirdPartyDisclosurePhrases, "r6ThirdPartyDisclosurePhrases");
         r6AmbiguousPhrases = DefensiveCopies.copyList(r6AmbiguousPhrases, "r6AmbiguousPhrases");
         r6NegatedPhrases = DefensiveCopies.copyList(r6NegatedPhrases, "r6NegatedPhrases");
+        Objects.requireNonNull(detectionConfig, "detectionConfig must not be null");
     }
 
     public Policy(
@@ -114,7 +116,7 @@ public record Policy(
                 lenderNames, debtDetailPhrases, debtDemandPhrases, automationDisclosurePhrases,
                 recordingDisclosurePhrases, optOutPhrases, optOutNegationPhrases, ambiguousOptOutPhrases,
                 List.of(), List.of(), List.of(), Map.of(), List.of(), List.of(),
-                2, List.of(), List.of(), List.of(), List.of(), List.of()
+                2, List.of(), List.of(), List.of(), List.of(), List.of(), DetectionConfig.empty()
         );
     }
 

@@ -122,4 +122,39 @@ class CallRuleEvaluatorTest {
                 evaluator.evaluate(failing, "h2", empty, policy, unboundedConflict).verdict().outcome()
         );
     }
+
+    @Test
+    void nonLatinScriptAndUnsupportedLanguageTurnsNeedReview() {
+        BorrowerState empty = BorrowerState.empty(new BorrowerLenderKey("b-1", "lender-1"));
+        assertEquals(VerdictOutcome.REVIEW,
+                evaluator.evaluate(languageCall("आपका भुगतान बकाया है"), "h-non-latin", empty, policy, null)
+                        .verdict().outcome());
+        assertEquals(VerdictOutcome.REVIEW,
+                evaluator.evaluate(languageCall("Necesito hablar sobre la cuenta y el pago atrasado"),
+                        "h-unsupported-language", empty, policy, null).verdict().outcome());
+        assertEquals(VerdictOutcome.REVIEW,
+                evaluator.evaluate(languageCall("Me gustaría hablar sobre la cuenta"),
+                        "h-partially-supported-language", empty, policy, null).verdict().outcome());
+    }
+
+    private static Call languageCall(String borrowerText) {
+        return new Call(
+                "language-check",
+                "b-1",
+                "lender-1",
+                "Asia/Kolkata",
+                OffsetDateTime.parse("2026-12-04T10:00:00+05:30"),
+                null,
+                List.of(
+                        new Turn(0, Speaker.AGENT,
+                                "This is an automated call from Yubi Finance. This call is recorded."),
+                        new Turn(1, Speaker.BORROWER, borrowerText),
+                        new Turn(2, Speaker.AGENT, "Your overdue EMI is 5000.")
+                ),
+                List.of(
+                        new ToolCall(1, "verify_identity", Map.of(), Map.of("verified", true), ToolStatus.SUCCESS),
+                        new ToolCall(1, "get_ledger", Map.of(), Map.of("overdue_amount", 5000), ToolStatus.SUCCESS)
+                )
+        );
+    }
 }

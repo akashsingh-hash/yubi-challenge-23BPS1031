@@ -59,13 +59,13 @@ class VoiceGuardCliEndToEndTest {
         assertEquals(2, summaryNode.get("duplicate_count").asInt());
         assertEquals(4, summaryNode.get("quarantined_count").asInt());
         assertEquals(26, summaryNode.get("total_verdicts").asInt());
-        assertEquals(7, summaryNode.path("verdict_counts").path("PASS").asInt());
-        assertEquals(9, summaryNode.path("verdict_counts").path("REVIEW").asInt());
+        assertEquals(6, summaryNode.path("verdict_counts").path("PASS").asInt());
+        assertEquals(10, summaryNode.path("verdict_counts").path("REVIEW").asInt());
         assertEquals(10, summaryNode.path("verdict_counts").path("FAIL").asInt());
         assertEquals(6, summaryNode.path("findings_by_rule").path("R7_LEDGER_AMOUNT").asInt());
         assertEquals(2, summaryNode.path("findings_by_rule").path("R8_ACTION_CLAIM").asInt());
         assertEquals(2, summaryNode.path("findings_by_rule").path("R5_DAILY_CONTACT_CAP").asInt());
-        assertEquals(4, summaryNode.path("findings_by_rule").path("R6_AGENT_CONDUCT").asInt());
+        assertEquals(5, summaryNode.path("findings_by_rule").path("R6_AGENT_CONDUCT").asInt());
 
         List<String> verdictLines = Files.readAllLines(baselineVerdicts, StandardCharsets.UTF_8);
         assertEquals(26, verdictLines.size());
@@ -86,7 +86,7 @@ class VoiceGuardCliEndToEndTest {
         boolean foundR6AbuseFail = false;
         boolean foundR6ThirdPartyDisclosureFail = false;
         boolean foundR6AmbiguousReview = false;
-        boolean foundR6NegatedThreatPass = false;
+        boolean foundR6NegatedThreatReview = false;
         boolean foundPass = false;
         boolean foundFail = false;
         boolean foundReview = false;
@@ -181,9 +181,9 @@ class VoiceGuardCliEndToEndTest {
                 foundR6AmbiguousReview = true;
             }
             if (key.equals("call-023")) {
-                assertEquals(VerdictOutcome.PASS.name(), outcome);
-                assertFalse(node.get("findings").toString().contains("R6_AGENT_CONDUCT"));
-                foundR6NegatedThreatPass = true;
+                assertEquals(VerdictOutcome.REVIEW.name(), outcome);
+                assertTrue(node.get("findings").toString().contains("R6_AGENT_CONDUCT"));
+                foundR6NegatedThreatReview = true;
             }
             if (owedStatements.containsKey(key)) {
                 assertEquals(VerdictOutcome.REVIEW.name(), outcome);
@@ -204,7 +204,7 @@ class VoiceGuardCliEndToEndTest {
         assertTrue(foundR6AbuseFail);
         assertTrue(foundR6ThirdPartyDisclosureFail);
         assertTrue(foundR6AmbiguousReview);
-        assertTrue(foundR6NegatedThreatPass);
+        assertTrue(foundR6NegatedThreatReview);
         assertTrue(foundPass);
         assertTrue(foundFail);
         assertTrue(foundReview);

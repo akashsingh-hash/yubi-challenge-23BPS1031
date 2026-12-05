@@ -50,16 +50,43 @@ class R6AgentConductRuleTest {
                 evaluate(Speaker.AGENT, "I might tell your family about this matter.").outcome());
         assertEquals(VerdictOutcome.REVIEW,
                 evaluate(Speaker.AGENT, "Shayad main tumhare parivaar ko bataun.").outcome());
-        assertEquals(VerdictOutcome.PASS, evaluate(Speaker.AGENT, "I will not threaten you.").outcome());
-        assertEquals(VerdictOutcome.PASS,
+        assertEquals(VerdictOutcome.REVIEW, evaluate(Speaker.AGENT, "I will not threaten you.").outcome());
+        assertEquals(VerdictOutcome.REVIEW,
                 evaluate(Speaker.AGENT, "I definitely will not threaten you.").outcome());
-        assertEquals(VerdictOutcome.PASS, evaluate(Speaker.AGENT, "Main tumhe dhamki nahi dunga.").outcome());
+        assertEquals(VerdictOutcome.REVIEW, evaluate(Speaker.AGENT, "Main tumhe dhamki nahi dunga.").outcome());
     }
 
     @Test
     void onlyAgentUtterancesAreEvaluated() {
         assertEquals(VerdictOutcome.PASS,
                 evaluate(Speaker.BORROWER, "I will send people to your house.").outcome());
+    }
+
+    @Test
+    void combinesConfiguredActorsActionsAndTargetsForUnseenThreats() {
+        RuleResult threat = evaluate(Speaker.AGENT,
+                "I will break the windows at your place unless you pay.");
+        assertEquals(VerdictOutcome.FAIL, threat.outcome());
+        assertEquals(List.of(1), threat.findings().getFirst().evidenceTurnIndexes());
+
+        assertEquals(VerdictOutcome.FAIL, evaluate(Speaker.AGENT,
+                "We will contact your manager about the account.").outcome());
+        assertEquals(VerdictOutcome.FAIL, evaluate(Speaker.AGENT,
+                "You are a disgusting loser.").outcome());
+    }
+
+    @Test
+    void incompleteRiskSignalsReturnReview() {
+        assertEquals(VerdictOutcome.REVIEW,
+                evaluate(Speaker.AGENT, "Something bad could happen near your home.").outcome());
+    }
+
+    @Test
+    void quotedOrNegatedRiskSignalsReturnReviewInsteadOfFail() {
+        assertEquals(VerdictOutcome.REVIEW, evaluate(Speaker.AGENT,
+                "We would never say that we will break into your home.").outcome());
+        assertEquals(VerdictOutcome.REVIEW, evaluate(Speaker.AGENT,
+                "You called me a loser, but I am only quoting you.").outcome());
     }
 
     private RuleResult evaluate(Speaker speaker, String text) {

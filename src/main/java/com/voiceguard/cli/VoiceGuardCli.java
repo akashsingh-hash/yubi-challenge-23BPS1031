@@ -4,6 +4,7 @@ import com.voiceguard.engine.BatchEvaluationResult;
 import com.voiceguard.engine.BatchSummary;
 import com.voiceguard.engine.VoiceGuardEngine;
 import com.voiceguard.evaluation.HoldoutEvaluator;
+import com.voiceguard.reporting.AuditHtmlReportWriter;
 
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -53,6 +54,9 @@ public final class VoiceGuardCli {
             }
             if ("evaluate".equals(args[0])) {
                 return runEvaluate(Arrays.copyOfRange(args, 1, args.length));
+            }
+            if ("report".equals(args[0])) {
+                return runReport(Arrays.copyOfRange(args, 1, args.length));
             }
         }
 
@@ -259,6 +263,7 @@ public final class VoiceGuardCli {
                 printUsage();
                 return 0;
             }
+
             if ("--input".equals(arg) || "--labels".equals(arg)
                     || "--policy".equals(arg) || "--out".equals(arg)) {
                 if (i + 1 >= args.length) {
@@ -317,6 +322,44 @@ public final class VoiceGuardCli {
         }
     }
 
+    private int runReport(String[] args) {
+        Path inputPath = DEFAULT_INPUT;
+        Path outDir = DEFAULT_OUT;
+
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if ("-h".equals(arg) || "--help".equals(arg)) {
+                printUsage();
+                return 0;
+            }
+            if ("--input".equals(arg) || "--out".equals(arg)) {
+                if (i + 1 >= args.length) {
+                    err.println("Missing value for " + arg);
+                    return 2;
+                }
+                Path value = Path.of(args[++i]);
+                if ("--input".equals(arg)) {
+                    inputPath = value;
+                } else {
+                    outDir = value;
+                }
+            } else {
+                err.println("Unknown report argument: " + arg);
+                printUsage();
+                return 2;
+            }
+        }
+
+        try {
+            Path reportPath = new AuditHtmlReportWriter().write(inputPath, outDir);
+            out.println("VoiceGuard report written: " + reportPath.toAbsolutePath());
+            return 0;
+        } catch (Exception e) {
+            err.println("Report generation failed: " + e.getMessage());
+            return 1;
+        }
+    }
+
     private void printUsage() {
         out.println("Usage:");
         out.println("  voiceguard [--input <calls.jsonl>] [--policy <policy.json>] [--out <dir>]"
@@ -326,5 +369,6 @@ public final class VoiceGuardCli {
                 + " --policy-b <policy.json> [--out <dir>]");
         out.println("  voiceguard evaluate [--input <calls.jsonl>] [--labels <labels.csv>]"
                 + " [--policy <policy.json>] [--out <dir>]");
+        out.println("  voiceguard report [--input <calls.jsonl>] [--out <audit-output-dir>]");
     }
 }

@@ -140,3 +140,41 @@ this log.
   `SUBMISSION.md`.
 - Verification: `mvn clean test` passed 80/80 after this cleanup. No policies,
   rules, or `data/holdout/` labels were changed.
+
+## Entry 13: Concept signals, conservative review, and HTML report
+
+- When: 5 Dec 2026.
+- AI flaw: Detection depended on fixed sentence phrases and missed unseen
+  paraphrases. Numeric-only amount parsing could also miss spelled-out money
+  amounts.
+- Test-first work: Added failing regressions for paraphrased threat/third-party
+  signals, opt-out and completed-action concepts, language coverage, money
+  claims, and quoted/negated risk statements. Policy contains reusable terms
+  and concept groups, not the regression sentences.
+- Fix: Added policy-configured actor/harm/target and third-party/disclosure
+  combinations, insult terms, broader opt-out and completed-action signals,
+  numeric ledger comparisons, and a language review gate. Uncertain, quoted,
+  and negated risky statements resolve to REVIEW. Configured spelled-out
+  English/Hinglish number words near financial context also resolve to REVIEW
+  rather than being silently accepted; they are not yet parsed for comparison.
+- Measured impact: On the same 60-call synthetic development set, aggregate
+  outcomes changed from 23 PASS / 8 REVIEW / 29 FAIL to 20 PASS / 11 REVIEW /
+  29 FAIL. Of 21 calls with no non-PASS labels, clean calls reviewed changed
+  from 0 to 1 (`h-024`, a negated threat). R9 generated six language findings:
+  five overlap other non-PASS calls, while one changes `h-047` to its expected
+  REVIEW. R7 found all 4 expected failures; one of 6 expected R6 failures is
+  now REVIEW rather than FAIL. These repository-context labels are diagnostic,
+  not independent evidence.
+- Report: Added a `report` command that writes a single self-contained HTML
+  file from audit output and the source calls. Transcript, findings, and
+  verdicts are escaped; no server or new dependency was added. `make run`
+  invokes it after the bundled audit.
+- Limitations: Concept matching remains lexical and cannot establish intent,
+  spoken language, amount words, tone, or transcript accuracy. The report
+  renders existing verdicts and cannot validate the source telemetry. `PASS`
+  and these synthetic measurements are not production accuracy guarantees.
+- Verification: The full Maven suite passed with 0 failures, including
+  language, concept, amount, and HTML-escaping regressions. A no-cache Docker
+  build and run were also verified; see `SUBMISSION.md` for current results.
+  Policy signal configuration was extended as requested; no
+  `data/holdout/` labels were changed.
