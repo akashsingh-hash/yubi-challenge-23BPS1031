@@ -3,7 +3,7 @@
 **Candidate Name:** Akash Singh
 **Institution & Roll Identifier:** VIT Chennai | 23BPS1031
 **GitHub Repository:** https://github.com/akashsingh-hash/yubi-challenge-23BPS1031
-**Target Commit Hash:** To be filled with the frozen implementation commit after it is created.
+**Target Commit Hash:** 800c203eb1033f8024f15c60645655d21c20db22
 
 ## 1. Problem Definition
 
