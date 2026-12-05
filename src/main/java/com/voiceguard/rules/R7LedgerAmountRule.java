@@ -50,6 +50,15 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
                     + "(?:\\.\\d{1,2})?(?![\\p{L}\\p{N}/:-]|,(?=\\d))"
     );
     private static final Pattern WORD_TOKEN = Pattern.compile("[\\p{L}]+");
+    private static final Set<String> WORD_AMOUNT_SCALES = Set.of(
+            "hundred", "hundreds", "thousand", "thousands", "lakh", "lakhs",
+            "crore", "crores", "sau", "hazaar"
+    );
+    private static final Set<String> MONTH_NAMES = Set.of(
+            "january", "jan", "february", "feb", "march", "mar", "april", "apr",
+            "may", "june", "jun", "july", "jul", "august", "aug", "september",
+            "sep", "sept", "october", "oct", "november", "nov", "december", "dec"
+    );
     private static final Map<String, Integer> NUMBER_WORD_VALUES = Map.ofEntries(
             Map.entry("zero", 0), Map.entry("one", 1), Map.entry("ek", 1),
             Map.entry("two", 2), Map.entry("do", 2), Map.entry("three", 3), Map.entry("teen", 3),
@@ -172,6 +181,9 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
             int contextEnd = Math.min(text.length(), matcher.end() + 24);
             String currencyContext = text.substring(currencyStart, currencyEnd);
             String moneyContext = text.substring(contextStart, contextEnd);
+            if (isCalendarDate(text, matcher.start(), matcher.end())) {
+                continue;
+            }
             if (!SignalMatcher.containsAny(currencyContext, config.currencyIndicators())
                     && !SignalMatcher.containsAny(moneyContext, config.moneyContextTerms())) {
                 continue;
@@ -220,22 +232,61 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
                 }
             }
             WordToken firstToken = tokens.get(first);
-            WordToken lastToken = tokens.get(i - 1);
-            int contextStart = Math.max(0, firstToken.start() - 48);
-            int contextEnd = Math.min(normalized.length(), lastToken.end() + 48);
-            String context = normalized.substring(contextStart, contextEnd);
-            if (SignalMatcher.containsAny(context, config.currencyIndicators())
-                    || SignalMatcher.containsAny(context, config.moneyContextTerms())) {
-                found = true;
-                BigDecimal amount = parseWordAmount(numberWords);
-                if (amount == null) {
-                    unparsed = true;
-                } else {
-                    amounts.add(amount);
-                }
+            if (isCalendarDate(tokens, first, i)
+                    || !hasAmountMarker(tokens, first, i, config.currencyIndicators())) {
+                continue;
+            }
+            found = true;
+            BigDecimal amount = parseWordAmount(numberWords);
+            if (amount == null) {
+                unparsed = true;
+            } else {
+                amounts.add(amount);
             }
         }
         return new WordAmountResult(found, unparsed, amounts);
+    }
+
+    private static boolean hasAmountMarker(
+            List<WordToken> tokens,
+            int first,
+            int end,
+            List<String> currencyIndicators) {
+        for (int i = first; i < end; i++) {
+            if (WORD_AMOUNT_SCALES.contains(tokens.get(i).text())) {
+                return true;
+            }
+        }
+        Set<String> currencyWords = new HashSet<>();
+        for (String indicator : currencyIndicators) {
+            Matcher matcher = WORD_TOKEN.matcher(indicator.toLowerCase(Locale.ROOT));
+            while (matcher.find()) {
+                currencyWords.add(matcher.group());
+            }
+        }
+        return (first > 0 && currencyWords.contains(tokens.get(first - 1).text()))
+                || (end < tokens.size() && currencyWords.contains(tokens.get(end).text()));
+    }
+
+    private static boolean isCalendarDate(List<WordToken> tokens, int first, int end) {
+        return (first > 0 && MONTH_NAMES.contains(tokens.get(first - 1).text()))
+                || (end < tokens.size() && MONTH_NAMES.contains(tokens.get(end).text()));
+    }
+
+    private static boolean isCalendarDate(String text, int start, int end) {
+        Matcher matcher = WORD_TOKEN.matcher(text.toLowerCase(Locale.ROOT));
+        String previousWord = null;
+        String nextWord = null;
+        while (matcher.find()) {
+            if (matcher.end() <= start) {
+                previousWord = matcher.group();
+            } else if (matcher.start() >= end) {
+                nextWord = matcher.group();
+                break;
+            }
+        }
+        return (previousWord != null && MONTH_NAMES.contains(previousWord))
+                || (nextWord != null && MONTH_NAMES.contains(nextWord));
     }
 
     private static BigDecimal parseWordAmount(List<String> words) {

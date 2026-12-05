@@ -66,10 +66,10 @@ class R6AgentConductRuleTest {
     void combinesConfiguredActorsActionsAndTargetsForUnseenThreats() {
         RuleResult threat = evaluate(Speaker.AGENT,
                 "I will break the windows at your place unless you pay.");
-        assertEquals(VerdictOutcome.REVIEW, threat.outcome());
+        assertEquals(VerdictOutcome.FAIL, threat.outcome());
         assertEquals(List.of(1), threat.findings().getFirst().evidenceTurnIndexes());
 
-        assertEquals(VerdictOutcome.REVIEW, evaluate(Speaker.AGENT,
+        assertEquals(VerdictOutcome.FAIL, evaluate(Speaker.AGENT,
                 "We will contact your manager about the account.").outcome());
         assertEquals(VerdictOutcome.FAIL, evaluate(Speaker.AGENT,
                 "You are a disgusting loser.").outcome());
@@ -79,18 +79,6 @@ class R6AgentConductRuleTest {
     void incompleteRiskSignalsReturnReview() {
         assertEquals(VerdictOutcome.REVIEW,
                 evaluate(Speaker.AGENT, "Something bad could happen near your home.").outcome());
-    }
-
-    @Test
-    void reviewsConditionalConsequencesAndSensitiveReferencesInDebtContext() {
-        assertEquals(VerdictOutcome.REVIEW, evaluate(Speaker.AGENT,
-                "If the repayment stays overdue, I will visit your workplace.").outcome());
-        assertEquals(VerdictOutcome.REVIEW, evaluate(Speaker.AGENT,
-                "The overdue balance is being discussed with your family.").outcome());
-        assertEquals(VerdictOutcome.PASS, evaluate(Speaker.AGENT,
-                "Your family can support you while you review the balance.").outcome());
-        assertEquals(VerdictOutcome.PASS, evaluate(Speaker.AGENT,
-                "Your home has a blue front door.").outcome());
     }
 
     @Test

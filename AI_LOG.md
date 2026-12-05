@@ -217,3 +217,27 @@ the current changes likewise had no separate Claude review.
   Separate 20 ms JVM sampling during the 100,000-call audit measured
   735.21 MiB working set and 816.05 MiB private bytes (66.429 s); sampled
   peaks may miss short-lived spikes and exclude Docker overhead.
+
+## Entry 15: Clean-call number-word false positives
+
+- When: 5 Dec 2026, regression follow-up.
+- AI flaw: The generated number-word parser treated English "do" as Hindi for
+  two. Broad nearby payment context then misread ordinary payment questions
+  as monetary claims; lone words such as "one", "two", and "saath" were also
+  vulnerable. The preceding 97-test suite did not exercise a fresh set of
+  ordinary collection-call sentences.
+- Diagnosis: A Claude review with newly written clean-call sentences found
+  the false positives.
+- Fix: A word amount now requires an explicit hundred/thousand/lakh/crore
+  scale (including sau/hazaar), or immediate adjacency to a currency word.
+  Lone number words are ignored, and words next to month names are excluded
+  as calendar dates. The added R6 conditional/sensitive-reference contextual
+  review block was removed while configured threat/disclosure combinations
+  remain.
+- Verification: The new 50-call English/Hinglish collection-call regression
+  yielded 3 REVIEW and 0 FAIL. The full suite passes 98 tests in 10.277 s.
+  Final benchmark: 100 batches of 1,000 calls had p50/p95/p99 of
+  2,132.9/2,628.3/3,178.5 ms; 100,000 calls ran at 861.3 calls/s with one
+  thread and 1,359.8 with four (byte-identical output). Docker Desktop's
+  engine was unavailable; its service could not be started with current
+  permissions, so no-cache build and `scripts/run.ps1` could not complete.

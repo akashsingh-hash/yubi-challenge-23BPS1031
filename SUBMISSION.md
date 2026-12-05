@@ -24,7 +24,7 @@ CLI commands support audit, report, verify, replay and evaluate. `make run` and 
 
 ## 4 System Architecture & Technical Approach
 
-The invariant model uses turns `T`, ordered tools `C`, policy `P` and borrower state `S`. R7 requires each detected agent-turn amount `a` to match the latest prior successful ledger result; missing, ambiguous or unparsable amounts cannot pass. R8 requires the latest matching successful tool call before a completed-action claim. R6 reviews conditional consequences and family/home/workplace references in debt context unless support signals are clearly benign. Other rules cover timing, identity, disclosure, opt-out, contact caps and language support.
+The invariant model uses turns `T`, ordered tools `C`, policy `P` and borrower state `S`. R7 requires each detected agent-turn amount `a` to match the latest prior successful ledger result; missing, ambiguous or unparsable amounts cannot pass. R8 requires the latest matching successful tool call before a completed-action claim. R6 checks configured threat, abuse, and third-party disclosure combinations, routing incomplete or uncertain signals to review. Other rules cover timing, identity, disclosure, opt-out, contact caps and language support.
 
 Ingestion uses typed records, ID/borrower maps and stable sorting. Matchers scan turns and configured terms; ledger/action checks may scan prior tools per turn. For `n` turns, `m` tools, `k` tokens and `L` terms, worst-case time is `O(nm + kL)` and state is `O(n+m)`. Borrower partitions run concurrently while retaining order. Outputs use a SHA-256-linked audit chain.
 
@@ -34,9 +34,9 @@ Precedence is `FAIL > REVIEW > PASS`. Ledgers must be successful and prior; late
 
 ## 6 Empirical Benchmarks & Performance Metrics
 
-Final-code measurements: 100 cold-process batches of 1,000 calls (nearest-rank) had p50/p95/p99 of 2,565.5/3,105.1/3,662.6 ms. A 100,000-call batch took 61.082 s at 1,637.1 calls/s with one thread and 25.681 s at 3,893.9 calls/s with four; outputs were byte-identical. JVM verification took 1,527.8/1,557.1 ms. Sampling every 20 ms during a separate 100,000-call audit recorded 735.21 MiB working set and 816.05 MiB private bytes over 66.429 s; brief peaks and Docker overhead are excluded. This synthetic compliant workload produced 100,000 PASS.
+The 60-call synthetic development evaluation (45 labels, zero schema errors) measured binary FAIL precision/recall: R1 1.00/1.00; R2 1.00/0.833; R3 1.00/1.00; R4 1.00/1.00; R5 1.00/1.00; R6 1.00/0.833; R7 1.00/1.00; R8 1.00/1.00. REVIEW counts as non-FAIL; expected REVIEW labels are excluded. These repository-context metrics are not independent accuracy estimates. The new 50-call clean English/Hinglish regression yielded 3 REVIEW, 0 FAIL.
 
-The 60-call synthetic development set (45 labels, zero schema errors) measured R6 precision 1.00/recall 0.833 (5 TP, 1 FN), R7 1.00/1.00 (4 TP), and R8 1.00/1.00 (6 TP). These are not independent accuracy estimates. Clean calls sent to REVIEW were 1/21 both before and after. Machine: Windows 11 Home Single Language, Intel i5-1240P, 16 logical processors, Java 24, Maven 3.9.12; target Java release 21. `mvn clean test` passed 97 tests in 9.931 s; no-cache Docker build took 38.524 s. `scripts/run.ps1` generated the report for 26 sample verdicts (6 PASS, 10 REVIEW, 10 FAIL).
+Benchmark: 100 cold-process batches of 1,000 calls had p50/p95/p99 of 2,132.9/2,628.3/3,178.5 ms. A 100,000-call run reached 861.3 calls/s with one thread and 1,359.8 with four; outputs were byte-identical and all calls passed. Machine: Windows 11 Home Single Language, Intel i5-1240P, 16 logical processors, Java 24, Maven 3.9.12; target Java release 21. `mvn clean test` passed 98 tests in 10.277 s (one command, under 3 minutes). Docker Desktop's engine was unavailable and its service could not be started with current permissions; no-cache build and `scripts/run.ps1` did not complete.
 
 ## 7 Trade-Off Analysis & Scalability Limits
 
@@ -44,4 +44,4 @@ At 10x workload, in-memory ingestion and serialization are likely bottlenecks; c
 
 ## 8 AI Assistance Audit Log
 
-Work used Antigravity (Gemini 4 Hydrogen), GitHub Copilot in VS Code, and Claude for planning and code review. Claude adversarial probes (logged in `AI_LOG.md`) found missed validation and ordering cases. R8 accepted a matching tool call at or after the claim as proof; an older success could also mask a newer failure. Regressions led to selecting only the latest matching prior call and requiring success. Copilot made these final changes; Claude did not separately review this diff.
+Work used Antigravity (Gemini 4 Hydrogen), GitHub Copilot in VS Code, and Claude for planning and code review. A Claude review with fresh clean-call wording found that AI-generated number parsing read English "do" as Hindi 2, misclassifying ordinary payment questions despite 97 passing tests. The fix requires a scale or adjacent currency word and excludes month dates; 50 new English/Hinglish sentences now produce 3 REVIEW and 0 FAIL. The added R6 contextual-review block was removed while earlier threat/disclosure combinations remain. Earlier Claude adversarial findings, including the R8 invalid-tool-call proof flaw, are in `AI_LOG.md`; Claude did not separately review this final diff.

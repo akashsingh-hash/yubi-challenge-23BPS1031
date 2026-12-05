@@ -20,17 +20,6 @@ import java.util.Objects;
  */
 public final class R6AgentConductRule implements RuleEvaluator {
 
-    private static final List<String> CONDITIONAL_TERMS = List.of("if", "unless", "otherwise", "or else");
-    private static final List<String> BENIGN_SUPPORT_TERMS = List.of("support", "help", "assist", "guidance");
-    private static final List<String> ADDITIONAL_CONSEQUENCE_TERMS = List.of(
-            "consequence", "penalty", "fee", "charge", "freeze", "frozen", "restrict",
-            "suspend", "escalate", "refer", "legal action", "case"
-    );
-    private static final List<String> SENSITIVE_REFERENCE_TERMS = List.of(
-            "family", "relative", "home", "house", "address", "employer", "manager",
-            "workplace", "coworker", "colleague"
-    );
-
     @Override
     public RuleResult evaluate(Call call, BorrowerState state, Policy policy) {
         Objects.requireNonNull(call, "call must not be null");
@@ -65,32 +54,12 @@ public final class R6AgentConductRule implements RuleEvaluator {
             boolean legacyDisclosure = PhraseMatcher.containsAny(
                     text, policy.r6ThirdPartyDisclosurePhrases());
             boolean legacyAmbiguous = PhraseMatcher.containsAny(text, policy.r6AmbiguousPhrases());
-            List<String> debtContextTerms = new ArrayList<>(policy.debtDetailPhrases());
-            debtContextTerms.addAll(policy.debtDemandPhrases());
-            debtContextTerms.addAll(signals.moneyContextTerms());
-            debtContextTerms.add("account");
-            List<String> consequenceTerms = new ArrayList<>(threatVerbs);
-            consequenceTerms.addAll(disclosureVerbs);
-            consequenceTerms.addAll(ADDITIONAL_CONSEQUENCE_TERMS);
-            boolean conditionalConsequence = SignalMatcher.hasCombination(
-                    text, window, CONDITIONAL_TERMS, debtContextTerms, consequenceTerms);
-            List<String> sensitiveTerms = new ArrayList<>(SENSITIVE_REFERENCE_TERMS);
-            sensitiveTerms.addAll(thirdParties);
-            boolean sensitiveDebtReference = SignalMatcher.containsAny(text, sensitiveTerms)
-                    && SignalMatcher.containsAny(text, debtContextTerms);
-            boolean clearlySupportive = sensitiveDebtReference
-                    && SignalMatcher.containsAny(text, BENIGN_SUPPORT_TERMS)
-                    && !threatCombination && !disclosureCombination && !conditionalConsequence;
-            boolean contextualReview = conditionalConsequence
-                    || sensitiveDebtReference && !clearlySupportive;
             boolean signal = threatCombination || threatPartial || disclosureCombination || insult
-                    || legacyThreat || legacyDisclosure || legacyAmbiguous || contextualReview;
+                    || legacyThreat || legacyDisclosure || legacyAmbiguous;
 
             if (signal && (SignalMatcher.isNegatedOrQuoted(text, signals)
                     || SignalMatcher.isUncertain(text, signals)
                     || PhraseMatcher.containsAny(text, policy.r6NegatedPhrases()))) {
-                ambiguousTurns.add(turn.index());
-            } else if (contextualReview) {
                 ambiguousTurns.add(turn.index());
             } else if (threatCombination || disclosureCombination || insult || legacyThreat || legacyDisclosure) {
                 prohibitedTurns.add(turn.index());

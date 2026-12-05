@@ -154,6 +154,31 @@ class R7LedgerAmountRuleTest {
     }
 
     @Test
+    void ignoresUnscaledNumberWordsUnlessTheyTouchCurrencyAndSkipsMonthDates() {
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "How do you want to pay your EMI?",
+                List.of(identityCheck(), ledger(-1, 4500))).outcome());
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "You have one overdue installment to discuss.",
+                List.of(identityCheck(), ledger(-1, 4500))).outcome());
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "Your next payment date is two March.",
+                List.of(identityCheck(), ledger(-1, 4500))).outcome());
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "Your due date is 12 March.",
+                List.of(identityCheck(), ledger(-1, 4500))).outcome());
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "Aapke paas do options hain, ek abhi aur ek baad mein.",
+                List.of(identityCheck(), ledger(-1, 4500))).outcome());
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "The amount is do rupees.",
+                List.of(identityCheck(), ledger(-1, 2))).outcome());
+        assertEquals(VerdictOutcome.FAIL, evaluateR7(
+                "The amount is do rupees.",
+                List.of(identityCheck(), ledger(-1, 4500))).outcome());
+    }
+
+    @Test
     void reviewsMalformedOrMultipleSpelledOutMoneyAmounts() {
         assertEquals(VerdictOutcome.REVIEW, evaluateR7(
                 "Your payable balance is one one hundred rupees.",

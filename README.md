@@ -29,6 +29,17 @@ The rules are deterministic policy checks, not a language model. The pipeline
 keeps calls for each borrower chronological; independent borrower partitions
 can be evaluated concurrently.
 
+## Test
+
+Run the complete Maven suite with one command:
+
+```powershell
+mvn clean test
+```
+
+The final measured run took 10.277 seconds on the machine listed in
+`SUBMISSION.md`, under three minutes.
+
 ## Run with Docker
 
 `make run` builds the image, audits the bundled synthetic sample, and writes
