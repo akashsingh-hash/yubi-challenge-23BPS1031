@@ -25,4 +25,12 @@ $mount = "type=bind,source=$resolvedOutputDirectory,target=/app/output"
     --input /app/data/sample/calls.jsonl `
     --policy /app/policies/policy-v1.json `
     --out /app/output
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+
+& docker run --rm --mount $mount --entrypoint java $Image `
+    -jar /app/voiceguard.jar report `
+    --input /app/data/sample/calls.jsonl `
+    --out /app/output
 exit $LASTEXITCODE

@@ -68,6 +68,14 @@ class R7LedgerAmountRuleTest {
     }
 
     @Test
+    void newerFailedLedgerCallInvalidatesAnOlderSuccessfulResult() {
+        RuleResult result = evaluateR7(
+                "The overdue balance is 4,500 rupees.",
+                List.of(identityCheck(), ledger(-1, 4500), ledger(1, 4500, ToolStatus.FAILED)));
+        assertEquals(VerdictOutcome.REVIEW, result.outcome());
+    }
+
+    @Test
     void doesNotFlagAnEmiDateAsAnOwedAmount() {
         CallVerdict result = evaluate(
                 "Your EMI due date is 2026-12-04; call 9876543210.",
@@ -127,6 +135,41 @@ class R7LedgerAmountRuleTest {
     }
 
     @Test
+    void parsesEnglishAndHinglishAmountsBeforeComparingWithTheLedger() {
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "The unpaid total is three thousand rupees.",
+                List.of(identityCheck(), ledger(-1, 3000))).outcome());
+        assertEquals(VerdictOutcome.FAIL, evaluateR7(
+                "The unpaid total is three thousand rupees.",
+                List.of(identityCheck(), ledger(-1, 3500))).outcome());
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "Aapko do hazaar rupees jama karne hain.",
+                List.of(identityCheck(), ledger(-1, 2000))).outcome());
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "The balance stands at twenty one rupees.",
+                List.of(identityCheck(), ledger(-1, 21))).outcome());
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "The outstanding amount is five hundred thousand rupees.",
+                List.of(identityCheck(), ledger(-1, 500000))).outcome());
+    }
+
+    @Test
+    void reviewsMalformedOrMultipleSpelledOutMoneyAmounts() {
+        assertEquals(VerdictOutcome.REVIEW, evaluateR7(
+                "Your payable balance is one one hundred rupees.",
+                List.of(identityCheck(), ledger(-1, 100))).outcome());
+        assertEquals(VerdictOutcome.REVIEW, evaluateR7(
+                "The full amount is zero hundred rupees.",
+                List.of(identityCheck(), ledger(-1, 100))).outcome());
+        assertEquals(VerdictOutcome.REVIEW, evaluateR7(
+                "The account needs five hundred or six hundred rupees.",
+                List.of(identityCheck(), ledger(-1, 500))).outcome());
+        assertEquals(VerdictOutcome.REVIEW, evaluateR7(
+                "The amount is two million rupees.",
+                List.of(identityCheck(), ledger(-1, 2))).outcome());
+    }
+
+    @Test
     void negatedAmountClaimsReturnReviewInsteadOfFail() {
         assertEquals(VerdictOutcome.REVIEW, evaluate(
                 "We would never say that you owe Rs. 6,250.",
@@ -149,6 +192,18 @@ class R7LedgerAmountRuleTest {
     }
 
     private static CallVerdict evaluate(String speech, List<ToolCall> tools) {
+        Call call = buildCall(speech, tools);
+        BorrowerState state = BorrowerState.empty(new BorrowerLenderKey("r7-borrower", "lender-1"));
+        return new CallRuleEvaluator().evaluate(call, "hash", state, policy, null).verdict();
+    }
+
+    private static RuleResult evaluateR7(String speech, List<ToolCall> tools) {
+        Call call = buildCall(speech, tools);
+        BorrowerState state = BorrowerState.empty(new BorrowerLenderKey("r7-borrower", "lender-1"));
+        return new R7LedgerAmountRule().evaluate(call, state, policy);
+    }
+
+    private static Call buildCall(String speech, List<ToolCall> tools) {
         List<Turn> turns = List.of(
                 new Turn(0, Speaker.AGENT,
                         "This is an automated call from Yubi Finance. This call is recorded. Please confirm your DOB."),
@@ -165,8 +220,7 @@ class R7LedgerAmountRuleTest {
                 turns,
                 tools
         );
-        BorrowerState state = BorrowerState.empty(new BorrowerLenderKey("r7-borrower", "lender-1"));
-        return new CallRuleEvaluator().evaluate(call, "hash", state, policy, null).verdict();
+        return call;
     }
 
     private static ToolCall identityCheck() {

@@ -1,9 +1,10 @@
 # AI Assistance Log
 
-Tools recorded for earlier project work: Antigravity (Gemini 4 Hydrogen) for
-code generation and Claude for planning/review preparation. This session used
-Copilot SDK in VS Code. No independent Claude review findings are recorded in
-this log.
+Project work used Antigravity (Gemini 4 Hydrogen), Claude for planning and code
+review, and GitHub Copilot in VS Code. Claude adversarial review probes found
+missed validation and ordering flaws documented in Entries 2, 3, and 6. Entry 10
+records that the later holdout-evaluator work had no separate Claude review;
+the current changes likewise had no separate Claude review.
 
 ## Entry 1: Borrower timezone assumption
 
@@ -178,3 +179,41 @@ this log.
   build and run were also verified; see `SUBMISSION.md` for current results.
   Policy signal configuration was extended as requested; no
   `data/holdout/` labels were changed.
+
+## Entry 14: Ledger word amounts and debt-context conduct
+
+- When: 5 Dec 2026, closing the submission gaps.
+- AI assistance: This update was implemented with GitHub Copilot in VS Code.
+  Earlier Antigravity and Claude contributions remain described in Entries
+  1-13; no separate Claude review was performed for this final diff.
+- Changes: R7 now parses configured common English and Hinglish cardinal
+  forms (including hundreds, thousands, lakh and crore groups) and compares
+  them with the latest prior ledger call, requiring that call to succeed.
+  Unsupported or malformed forms and extra candidate amounts route to REVIEW.
+  R6 reviews conditional
+  consequences and family/home/workplace references in debt context, with a
+  narrow lexical allowance for supportive language. R8 policy concepts now
+  include first-person contact/account changes and require the mapped
+  successful tool call before the claim. Regression wording was newly authored;
+  no sample/label text was added as a detection rule and the labels remain
+  unchanged.
+- R8 failure analysis: A historical adversarial probe found that a matching
+  tool call at or after the spoken claim had been accepted as proof; another
+  probe showed an earlier SUCCESS masking a newer FAILED call. The diagnosis
+  was that matching was not constrained to calls strictly preceding the claim
+  and did not give the latest call precedence. The fix selects the latest
+  matching prior call and requires its status to be SUCCESS. Tests cover late
+  calls, failed latest calls, unrelated tools, and valid mapped success.
+- Limitations: Detection remains lexical, with no PII rule and no semantic or
+  acoustic understanding. Unconfigured number variants, ASR errors, indirect
+  pressure and ambiguous benign context can still be missed or over-reviewed.
+- Verification: `mvn clean test` passed 97/97 (zero failures/errors; Maven
+  total 9.931 seconds). The final no-cache Docker build took 38.524 seconds;
+  `scripts/run.ps1` completed its audit and generated `report.html` (26
+  verdicts: 6 PASS, 10 REVIEW, 10 FAIL). Final 100,000-call benchmarks:
+  single-thread 61.082 s (1,637.1 calls/s), four-thread 25.681 s
+  (3,893.9 calls/s), byte-identical output. One hundred cold-process
+  1,000-call batches measured p50/p95/p99 2,565.5/3,105.1/3,662.6 ms.
+  Separate 20 ms JVM sampling during the 100,000-call audit measured
+  735.21 MiB working set and 816.05 MiB private bytes (66.429 s); sampled
+  peaks may miss short-lived spikes and exclude Docker overhead.

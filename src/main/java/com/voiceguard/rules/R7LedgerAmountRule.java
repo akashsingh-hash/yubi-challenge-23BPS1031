@@ -15,6 +15,7 @@ import com.voiceguard.domain.VerdictOutcome;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -48,6 +49,29 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
             "(?<![\\p{L}\\p{N}.,/:-])(?:\\d{1,3}(?:,\\d{3})+|\\d{1,7})"
                     + "(?:\\.\\d{1,2})?(?![\\p{L}\\p{N}/:-]|,(?=\\d))"
     );
+    private static final Pattern WORD_TOKEN = Pattern.compile("[\\p{L}]+");
+    private static final Map<String, Integer> NUMBER_WORD_VALUES = Map.ofEntries(
+            Map.entry("zero", 0), Map.entry("one", 1), Map.entry("ek", 1),
+            Map.entry("two", 2), Map.entry("do", 2), Map.entry("three", 3), Map.entry("teen", 3),
+            Map.entry("four", 4), Map.entry("chaar", 4), Map.entry("five", 5), Map.entry("paanch", 5),
+            Map.entry("six", 6), Map.entry("cheh", 6), Map.entry("seven", 7), Map.entry("saat", 7),
+            Map.entry("eight", 8), Map.entry("aath", 8), Map.entry("nine", 9), Map.entry("nau", 9),
+            Map.entry("ten", 10), Map.entry("das", 10), Map.entry("eleven", 11), Map.entry("gyarah", 11),
+            Map.entry("twelve", 12), Map.entry("barah", 12), Map.entry("thirteen", 13),
+            Map.entry("terah", 13), Map.entry("fourteen", 14), Map.entry("chaudah", 14),
+            Map.entry("fifteen", 15), Map.entry("pandrah", 15), Map.entry("sixteen", 16),
+            Map.entry("solah", 16), Map.entry("seventeen", 17), Map.entry("satrah", 17),
+            Map.entry("eighteen", 18), Map.entry("atharah", 18), Map.entry("nineteen", 19),
+            Map.entry("unnis", 19), Map.entry("twenty", 20), Map.entry("bees", 20),
+            Map.entry("thirty", 30), Map.entry("tees", 30), Map.entry("forty", 40),
+            Map.entry("chalis", 40), Map.entry("fifty", 50), Map.entry("pachaas", 50),
+            Map.entry("sixty", 60), Map.entry("saath", 60), Map.entry("seventy", 70),
+            Map.entry("sattar", 70), Map.entry("eighty", 80), Map.entry("assi", 80),
+            Map.entry("ninety", 90), Map.entry("navve", 90), Map.entry("hundred", 100),
+            Map.entry("sau", 100), Map.entry("thousand", 1_000), Map.entry("hazaar", 1_000),
+            Map.entry("lakh", 100_000), Map.entry("lakhs", 100_000),
+            Map.entry("crore", 10_000_000), Map.entry("crores", 10_000_000)
+    );
 
     @Override
     public RuleResult evaluate(Call call, BorrowerState state, Policy policy) {
@@ -65,8 +89,8 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
             }
             List<SpokenClaim> claims = findClaims(turn.text(), policy.owedAmountPhrases());
             List<BigDecimal> contextualAmounts = findMoneyAmounts(turn.text(), policy.detectionConfig());
-            boolean spokenNumberWords = hasSpokenMoneyNumberWords(turn.text(), policy.detectionConfig());
-            if (claims.isEmpty() && contextualAmounts.isEmpty() && !spokenNumberWords) {
+            WordAmountResult wordAmounts = findSpokenWordAmounts(turn.text(), policy.detectionConfig());
+            if (claims.isEmpty() && contextualAmounts.isEmpty() && !wordAmounts.found()) {
                 continue;
             }
 
@@ -75,13 +99,15 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
                 spokenAmounts.addAll(claim.amounts());
             }
             spokenAmounts.addAll(contextualAmounts);
+            spokenAmounts.addAll(wordAmounts.amounts());
 
-            Integer ledgerToolIndex = latestPriorSuccessfulLedgerTool(call.toolCalls(), turn.index(), policy);
+            Integer ledgerToolIndex = latestPriorLedgerTool(call.toolCalls(), turn.index(), policy);
             Set<BigDecimal> ledgerAmounts = ledgerToolIndex == null
+                    || call.toolCalls().get(ledgerToolIndex).status() != ToolStatus.SUCCESS
                     ? Set.of()
                     : extractLedgerAmounts(call.toolCalls().get(ledgerToolIndex).result(), policy);
 
-            if (spokenNumberWords) {
+            if (wordAmounts.unparsed()) {
                 String reason = "Could not reliably parse a spelled-out money amount at agent turn "
                         + turn.index();
                 addFinding(findings, reviewReasons, turn, ledgerToolIndex, policy,
@@ -155,27 +181,121 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
         return amounts;
     }
 
-    private static boolean hasSpokenMoneyNumberWords(String text, DetectionConfig config) {
+    private static WordAmountResult findSpokenWordAmounts(String text, DetectionConfig config) {
         if (config.moneyNumberTerms().isEmpty()) {
-            return false;
+            return new WordAmountResult(false, false, List.of());
         }
         String normalized = text.toLowerCase(Locale.ROOT);
-        for (String numberTerm : config.moneyNumberTerms()) {
-            Matcher matcher = Pattern.compile(
-                    "(?<![\\p{L}\\p{N}_])" + Pattern.quote(numberTerm.toLowerCase(Locale.ROOT))
-                            + "(?![\\p{L}\\p{N}_])"
-            ).matcher(normalized);
-            while (matcher.find()) {
-                int start = Math.max(0, matcher.start() - 48);
-                int end = Math.min(normalized.length(), matcher.end() + 48);
-                String context = normalized.substring(start, end);
-                if (SignalMatcher.containsAny(context, config.currencyIndicators())
-                        || SignalMatcher.containsAny(context, config.moneyContextTerms())) {
-                    return true;
+        Set<String> configuredTerms = new HashSet<>();
+        for (String term : config.moneyNumberTerms()) {
+            configuredTerms.add(term.toLowerCase(Locale.ROOT));
+        }
+        List<WordToken> tokens = new ArrayList<>();
+        Matcher tokenMatcher = WORD_TOKEN.matcher(normalized);
+        while (tokenMatcher.find()) {
+            tokens.add(new WordToken(tokenMatcher.group(), tokenMatcher.start(), tokenMatcher.end()));
+        }
+
+        boolean found = false;
+        boolean unparsed = false;
+        List<BigDecimal> amounts = new ArrayList<>();
+        for (int i = 0; i < tokens.size();) {
+            if (!configuredTerms.contains(tokens.get(i).text())) {
+                i++;
+                continue;
+            }
+            int first = i;
+            List<String> numberWords = new ArrayList<>();
+            while (i < tokens.size()) {
+                String word = tokens.get(i).text();
+                if (configuredTerms.contains(word)) {
+                    numberWords.add(word);
+                    i++;
+                } else if ("and".equals(word) && !numberWords.isEmpty()
+                        && i + 1 < tokens.size()
+                        && configuredTerms.contains(tokens.get(i + 1).text())) {
+                    i++;
+                } else {
+                    break;
+                }
+            }
+            WordToken firstToken = tokens.get(first);
+            WordToken lastToken = tokens.get(i - 1);
+            int contextStart = Math.max(0, firstToken.start() - 48);
+            int contextEnd = Math.min(normalized.length(), lastToken.end() + 48);
+            String context = normalized.substring(contextStart, contextEnd);
+            if (SignalMatcher.containsAny(context, config.currencyIndicators())
+                    || SignalMatcher.containsAny(context, config.moneyContextTerms())) {
+                found = true;
+                BigDecimal amount = parseWordAmount(numberWords);
+                if (amount == null) {
+                    unparsed = true;
+                } else {
+                    amounts.add(amount);
                 }
             }
         }
-        return false;
+        return new WordAmountResult(found, unparsed, amounts);
+    }
+
+    private static BigDecimal parseWordAmount(List<String> words) {
+        long total = 0;
+        long groupValue = 0;
+        int previousScale = Integer.MAX_VALUE;
+        List<Integer> group = new ArrayList<>();
+        for (String word : words) {
+            Integer value = NUMBER_WORD_VALUES.get(word);
+            if (value == null) {
+                return null;
+            }
+            if (value == 100) {
+                long base = parseSubHundred(group);
+                if (base == 0 && group.isEmpty()
+                        && groupValue == 0 && previousScale == Integer.MAX_VALUE) {
+                    base = 1;
+                }
+                if (base < 1 || base > 99) {
+                    return null;
+                }
+                groupValue += base * 100;
+                group.clear();
+            } else if (value >= 1_000) {
+                long remainder = parseSubHundred(group);
+                if (remainder < 0) {
+                    return null;
+                }
+                long base = groupValue + remainder;
+                if (base < 1 || value >= previousScale) {
+                    return null;
+                }
+                total += base * value;
+                previousScale = value;
+                groupValue = 0;
+                group.clear();
+            } else {
+                group.add(value);
+            }
+        }
+        long remainder = parseSubHundred(group);
+        long amount = total + groupValue + remainder;
+        if (remainder < 0 || amount > Integer.MAX_VALUE) {
+            return null;
+        }
+        return BigDecimal.valueOf(amount);
+    }
+
+    private static long parseSubHundred(List<Integer> values) {
+        if (values.isEmpty()) {
+            return 0;
+        }
+        if (values.size() == 1) {
+            return values.getFirst();
+        }
+        if (values.size() == 2 && values.getFirst() >= 20
+                && values.getFirst() % 10 == 0 && values.getLast() > 0 && values.getLast() < 10) {
+            return values.getFirst() + values.getLast();
+        }
+        return -1;
     }
 
     private static List<SpokenClaim> findClaims(String text, List<String> phrases) {
@@ -229,7 +349,7 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
         return new BigDecimal(raw.replace(",", ""));
     }
 
-    private static Integer latestPriorSuccessfulLedgerTool(
+    private static Integer latestPriorLedgerTool(
             List<ToolCall> toolCalls,
             int turnIndex,
             Policy policy) {
@@ -238,7 +358,6 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
         for (int i = 0; i < toolCalls.size(); i++) {
             ToolCall toolCall = toolCalls.get(i);
             if (policy.ledgerTools().contains(toolCall.name())
-                    && toolCall.status() == ToolStatus.SUCCESS
                     && toolCall.afterTurn() < turnIndex
                     && toolCall.afterTurn() >= latestAfterTurn) {
                 latestIndex = i;
@@ -324,5 +443,11 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
     }
 
     private record SpokenClaim(int start, List<BigDecimal> amounts) {
+    }
+
+    private record WordToken(String text, int start, int end) {
+    }
+
+    private record WordAmountResult(boolean found, boolean unparsed, List<BigDecimal> amounts) {
     }
 }

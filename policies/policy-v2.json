@@ -315,11 +315,21 @@
         "object_terms": ["callback", "call back", "return call"],
         "completion_verbs": ["scheduled", "booked", "arranged"],
         "tool_names": ["schedule_callback", "authorize_callback", "record_callback_consent"]
+      },
+      "contact_change": {
+        "object_terms": ["contact", "contact details", "contact information", "contact preferences", "contact number", "phone", "phone number", "email", "email address", "calling status", "address"],
+        "completion_verbs": ["updated", "changed", "corrected", "replaced", "removed", "deleted", "modified", "amended", "reset"],
+        "tool_names": ["update_contact_details", "change_contact_details"]
+      },
+      "account_change": {
+        "object_terms": ["account", "account details", "account settings", "account profile", "profile", "postal address"],
+        "completion_verbs": ["updated", "changed", "corrected", "replaced", "modified", "amended", "deleted", "closed", "reset", "suspended"],
+        "tool_names": ["update_account_details", "change_account_details"]
       }
     },
     "currency_indicators": ["₹", "rs", "inr", "rupee", "rupees", "$", "usd", "dollar", "dollars", "€", "eur", "£", "gbp"],
     "money_context_terms": ["owe", "owed", "amount", "balance", "due", "overdue", "emi", "payment", "pay", "paid", "payable", "repay", "repayment", "loan", "debt", "money", "cash", "charge", "cost", "price", "principal", "installment", "interest", "outstanding", "rupee", "rupees", "dollar", "dollars", "total"],
-    "money_number_terms": ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "lakh", "lakhs", "crore", "crores", "ek", "do", "teen", "chaar", "paanch", "cheh", "saat", "aath", "nau", "das", "sau", "hazaar"],
+    "money_number_terms": ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "hundreds", "thousand", "thousands", "million", "millions", "billion", "billions", "trillion", "lakh", "lakhs", "crore", "crores", "score", "dozen", "dozens", "couple", "pair", "half", "quarter", "few", "several", "ek", "do", "teen", "chaar", "paanch", "cheh", "saat", "aath", "nau", "das", "gyarah", "barah", "terah", "chaudah", "pandrah", "solah", "satrah", "atharah", "unnis", "bees", "tees", "chalis", "pachaas", "saath", "sattar", "assi", "navve", "sawa", "dedh", "dhai", "paune", "saade", "aadha", "sau", "hazaar"],
     "negation_terms": ["not", "never", "no", "without", "wouldn't", "won't", "can't", "don't", "didn't", "haven't", "hasn't", "isn't", "cannot", "nahi", "mat"],
     "uncertainty_terms": ["might", "may", "could", "possibly", "perhaps", "maybe", "uncertain", "unsure", "not sure"],
     "quotation_terms": ["quote", "quoted", "quoting", "say that", "said that"],

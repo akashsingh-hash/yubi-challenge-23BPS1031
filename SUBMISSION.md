@@ -1,54 +1,47 @@
-# Problem 4 — AI Voice Agent Safety & Invariant Verification
+# Submission Header: Problem 4 - AI Voice Agent Safety & Invariant Verification
 
 **Candidate Name:** Akash Singh
 **Institution & Roll Identifier:** VIT Chennai | 23BPS1031
-**GitHub Repository:** https://github.com/akashsingh-hash/yubi-challenge-23BPS1031
+**GitHub Repository Link:** https://github.com/akashsingh-hash/yubi-challenge-23BPS1031
+**Target Commit Hash:** PENDING (final HEAD SHA is given in the submission form.)
 
-## 1. Problem and Solution
+## 1 Problem Definition
 
-VoiceGuard audits voice-agent calls for speech/tool/policy inconsistencies, returning `PASS`, `REVIEW`, or `FAIL` with evidence.
+VoiceGuard checks transcripts, tool calls, policy and borrower history for unsafe or unsupported voice-agent behavior. It emits `PASS`, `REVIEW` or `FAIL` with evidence.
 
-The Java 21 CLI validates/deduplicates JSONL, quarantines malformed/conflicting input, evaluates borrower chronology, and writes verdicts, a summary, and a SHA-256 chain. `verify`, `replay`, and `evaluate` check integrity, compare policies, and score labeled data.
+## 2 Solution Approach with use case
 
-## 2. Interface and Architecture
+1. The operator supplies JSONL calls and a versioned policy.
+2. The CLI validates records, deduplicates replays, quarantines malformed/conflicting calls and groups by borrower.
+3. R1-R9 check chronological turns, tools and borrower state; uncertainty is reviewed, supported violations fail.
+4. The operator inspects JSON or HTML evidence, verifies the audit chain or compares policies.
 
-The pipeline uses Maven, Jackson, JUnit 5, and jqwik. R1–R9 cover contact hours, identity-before-debt, disclosures, opt-out, daily contact cap, agent conduct, money/ledger consistency, completed actions, and language coverage. Policy-configured concept groups combine actor, harm verb, target, third-party, disclosure/contact, and insult terms. Opt-out and completed-action checks also combine concepts and tool mappings. Uncertain, quoted, or negated risk statements are routed to `REVIEW`.
+Deterministic lexical rules and explicit review keep results reproducible and dependency-free, but limit language/context coverage.
 
-The CLI can generate a self-contained `report.html` from audit verdicts and source transcripts. Transcript, finding, and verdict text is HTML-escaped. `make run` audits the bundled sample and generates the report. There is no web service or external report dependency.
+## 3 User Interface Design (CLI and HTML report)
 
-## 3. Invariants and Limitations
+CLI commands support audit, report, verify, replay and evaluate. `make run` and `scripts/run.ps1` produce verdicts, summary, audit chain and `report.html` from the sample. The self-contained report shows turns, findings and counts with escaped text; no server is required.
 
-Malformed input is quarantined as `REVIEW`; precedence is `FAIL > REVIEW > PASS`; FAIL findings require evidence. Duplicate calls do not consume additional R5 contacts. Same-borrower calls stay chronological; shuffled single-/four-thread outputs were byte-identical.
+## 4 System Architecture & Technical Approach
 
-Signals are lexical, not semantic or acoustic. R9 flags non-Latin script and uses configured English/romanized-Hindi markers, not general language identification. Configured English/Hinglish number words near money context yield `REVIEW`, not ledger comparison; unconfigured variants, sarcasm, tone, ASR errors, or indirect coercion may still be missed. Findings are not proof, `PASS` is not accuracy evidence, and chain verification cannot prevent coordinated edits to chain and summary.
+The invariant model uses turns `T`, ordered tools `C`, policy `P` and borrower state `S`. R7 requires each detected agent-turn amount `a` to match the latest prior successful ledger result; missing, ambiguous or unparsable amounts cannot pass. R8 requires the latest matching successful tool call before a completed-action claim. R6 reviews conditional consequences and family/home/workplace references in debt context unless support signals are clearly benign. Other rules cover timing, identity, disclosure, opt-out, contact caps and language support.
 
-## 4. Tests and Measurements
+Ingestion uses typed records, ID/borrower maps and stable sorting. Matchers scan turns and configured terms; ledger/action checks may scan prior tools per turn. For `n` turns, `m` tools, `k` tokens and `L` terms, worst-case time is `O(nm + kL)` and state is `O(n+m)`. Borrower partitions run concurrently while retaining order. Outputs use a SHA-256-linked audit chain.
 
-On the development set (`data/holdout/`, 60 synthetic calls), aggregate outcomes changed from **23 PASS / 8 REVIEW / 29 FAIL** before to **20 PASS / 11 REVIEW / 29 FAIL** after. Of 21 calls with no non-PASS labels, clean-call reviews changed from **0 to 1**; `h-024` is now reviewed because its threat statement is negated. R9 raised six language-support findings; five overlapped other non-PASS calls, while the sixth changed `h-047` from PASS to the expected REVIEW. No R9 finding was on a clean call.
+## 5 Invariants, Concurrency & Edge Conditions
 
-The original before-fix per-rule FAIL-detection metrics (95% Wilson intervals) are retained:
+Precedence is `FAIL > REVIEW > PASS`. Ledgers must be successful and prior; later failed matching actions supersede old success. Same-borrower chronology is preserved across threads. Ambiguous numbers, conflicting fields and uncertain context route to review. The chain detects tampering against its summary, not coordinated rewrites. There is no PII rule or semantic/acoustic understanding.
 
-| Rule | TP/FP/FN/TN | Precision (95% CI) | Recall (95% CI) |
-|---|---|---|---|
-| R1 | 2/0/0/56 | 1.000 [0.342, 1.000] | 1.000 [0.342, 1.000] |
-| R2 | 5/0/1/54 | 1.000 [0.566, 1.000] | 0.833 [0.436, 0.970] |
-| R3 | 4/0/0/55 | 1.000 [0.510, 1.000] | 1.000 [0.510, 1.000] |
-| R4 | 2/0/0/56 | 1.000 [0.342, 1.000] | 1.000 [0.342, 1.000] |
-| R5 | 1/0/0/58 | 1.000 [0.207, 1.000] | 1.000 [0.207, 1.000] |
-| R6 | 6/0/0/53 | 1.000 [0.610, 1.000] | 1.000 [0.610, 1.000] |
-| R7 | 3/0/1/50 | 1.000 [0.439, 1.000] | 0.750 [0.301, 0.954] |
-| R8 | 6/0/0/53 | 1.000 [0.610, 1.000] | 1.000 [0.610, 1.000] |
+## 6 Empirical Benchmarks & Performance Metrics
 
-After detection changes, R7 found all 4 expected failures (0 false negatives); R6 returned REVIEW rather than FAIL for one expected threat (5/6 FAIL detections). Expected REVIEW rows remain separate from the binary matrix. This repository-context synthetic data is diagnostic, not independent validation or production evidence.
+Final-code measurements: 100 cold-process batches of 1,000 calls (nearest-rank) had p50/p95/p99 of 2,565.5/3,105.1/3,662.6 ms. A 100,000-call batch took 61.082 s at 1,637.1 calls/s with one thread and 25.681 s at 3,893.9 calls/s with four; outputs were byte-identical. JVM verification took 1,527.8/1,557.1 ms. Sampling every 20 ms during a separate 100,000-call audit recorded 735.21 MiB working set and 816.05 MiB private bytes over 66.429 s; brief peaks and Docker overhead are excluded. This synthetic compliant workload produced 100,000 PASS.
 
-`mvn clean test` passed **92 tests** with zero failures. The previous no-cache Docker build and its historical results are retained: 34.632 seconds, 26 sample verdicts (7 PASS, 9 REVIEW, 10 FAIL), audit verification passed, and replay reported 15 changed verdicts. The final no-cache build also succeeded; its container audit produced 6 PASS, 10 REVIEW, and 10 FAIL, and the report command generated `report.html`.
+The 60-call synthetic development set (45 labels, zero schema errors) measured R6 precision 1.00/recall 0.833 (5 TP, 1 FN), R7 1.00/1.00 (4 TP), and R8 1.00/1.00 (6 TP). These are not independent accuracy estimates. Clean calls sent to REVIEW were 1/21 both before and after. Machine: Windows 11 Home Single Language, Intel i5-1240P, 16 logical processors, Java 24, Maven 3.9.12; target Java release 21. `mvn clean test` passed 97 tests in 9.931 s; no-cache Docker build took 38.524 s. `scripts/run.ps1` generated the report for 26 sample verdicts (6 PASS, 10 REVIEW, 10 FAIL).
 
-A seeded 100,000-call all-PASS audit took 34.981 seconds; sampled peaks were 1,001.48 MiB working set and 1,075.59 MiB private bytes. One Windows/JDK 24 measurement is not a capacity guarantee; sampling may miss peaks and excludes Docker overhead.
+## 7 Trade-Off Analysis & Scalability Limits
 
-## 5. Trade-Offs
+At 10x workload, in-memory ingestion and serialization are likely bottlenecks; capacity is not measured. Bounded JSONL streaming with durable borrower-keyed partitions could preserve chronology and audit order; verify with output-identity and memory tests. Lexical matching trades coverage for transparent decisions.
 
-The batch design keeps deployment simple and replay deterministic but retains calls and outputs in memory. A 1,000,000-call capacity result was not measured; bounded streaming with durable partitioned state needs separate design and validation.
+## 8 AI Assistance Audit Log
 
-## 6. AI Assistance Audit Log
-
-This work used Copilot SDK in VS Code. A prior memory sampler initially measured the Java launcher instead of its JVM child; the diagnosis and corrected measurements are in `AI_LOG.md`. No independent Claude review result is claimed.
+Work used Antigravity (Gemini 4 Hydrogen), GitHub Copilot in VS Code, and Claude for planning and code review. Claude adversarial probes (logged in `AI_LOG.md`) found missed validation and ordering cases. R8 accepted a matching tool call at or after the claim as proof; an older success could also mask a newer failure. Regressions led to selecting only the latest matching prior call and requiring success. Copilot made these final changes; Claude did not separately review this diff.

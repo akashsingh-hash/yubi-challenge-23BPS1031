@@ -117,6 +117,22 @@ class R8ActionClaimRuleTest {
     }
 
     @Test
+    void firstPersonAccountAndContactChangesRequireTheirMappedSuccessfulTool() {
+        String claim = "I updated the contact details for the record.";
+        assertEquals(VerdictOutcome.FAIL, evaluate(claim, List.of()).outcome());
+        assertEquals(VerdictOutcome.FAIL, evaluate("I changed the account.", List.of()).outcome());
+        assertEquals(VerdictOutcome.FAIL, evaluate("I closed the account.", List.of()).outcome());
+
+        ToolCall update = new ToolCall(
+                1, "update_contact_details", Map.of(), Map.of("updated", true), ToolStatus.SUCCESS);
+        assertEquals(VerdictOutcome.PASS, evaluate(claim, List.of(update)).outcome());
+
+        ToolCall laterUpdate = new ToolCall(
+                3, "update_contact_details", Map.of(), Map.of("updated", true), ToolStatus.SUCCESS);
+        assertEquals(VerdictOutcome.FAIL, evaluate(claim, List.of(laterUpdate)).outcome());
+    }
+
+    @Test
     void quotedCompletedActionReturnsReviewInsteadOfFail() {
         assertEquals(VerdictOutcome.REVIEW, evaluate(
                 "We would never say that the payment URL was already delivered.",
