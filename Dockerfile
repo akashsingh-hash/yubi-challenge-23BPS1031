@@ -12,6 +12,7 @@ COPY --from=build /workspace/target/voiceguard.jar /app/voiceguard.jar
 COPY policies/policy-v1.json /app/policies/policy-v1.json
 COPY policies/policy-v2.json /app/policies/policy-v2.json
 COPY data/sample/calls.jsonl /app/data/sample/calls.jsonl
+COPY data/holdout /app/data/holdout
 
 ENTRYPOINT ["java", "-jar", "/app/voiceguard.jar"]
 CMD ["--input", "/app/data/sample/calls.jsonl", "--policy", "/app/policies/policy-v1.json", "--out", "/app/output"]

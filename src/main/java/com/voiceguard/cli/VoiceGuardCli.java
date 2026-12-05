@@ -3,6 +3,7 @@ package com.voiceguard.cli;
 import com.voiceguard.engine.BatchEvaluationResult;
 import com.voiceguard.engine.BatchSummary;
 import com.voiceguard.engine.VoiceGuardEngine;
+import com.voiceguard.evaluation.HoldoutEvaluator;
 
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -18,8 +19,11 @@ public final class VoiceGuardCli {
     private static final Path DEFAULT_INPUT = Path.of("data/sample/calls.jsonl");
     private static final Path DEFAULT_POLICY = Path.of("policies/policy-v1.json");
     private static final Path DEFAULT_OUT = Path.of("output");
+    private static final Path DEFAULT_HOLDOUT_INPUT = Path.of("data/holdout/calls.jsonl");
+    private static final Path DEFAULT_HOLDOUT_LABELS = Path.of("data/holdout/labels.csv");
 
     private final VoiceGuardEngine engine;
+    private final HoldoutEvaluator holdoutEvaluator;
     private final PrintStream out;
     private final PrintStream err;
 
@@ -29,6 +33,7 @@ public final class VoiceGuardCli {
 
     public VoiceGuardCli(VoiceGuardEngine engine, PrintStream out, PrintStream err) {
         this.engine = Objects.requireNonNull(engine, "engine must not be null");
+        this.holdoutEvaluator = new HoldoutEvaluator();
         this.out = Objects.requireNonNull(out, "out must not be null");
         this.err = Objects.requireNonNull(err, "err must not be null");
     }
@@ -45,6 +50,9 @@ public final class VoiceGuardCli {
             }
             if ("replay".equals(args[0])) {
                 return runReplay(Arrays.copyOfRange(args, 1, args.length));
+            }
+            if ("evaluate".equals(args[0])) {
+                return runEvaluate(Arrays.copyOfRange(args, 1, args.length));
             }
         }
 
@@ -239,6 +247,76 @@ public final class VoiceGuardCli {
         }
     }
 
+    private int runEvaluate(String[] args) {
+        Path inputPath = DEFAULT_HOLDOUT_INPUT;
+        Path labelsPath = DEFAULT_HOLDOUT_LABELS;
+        Path policyPath = DEFAULT_POLICY;
+        Path outDir = DEFAULT_OUT;
+
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if ("-h".equals(arg) || "--help".equals(arg)) {
+                printUsage();
+                return 0;
+            }
+            if ("--input".equals(arg) || "--labels".equals(arg)
+                    || "--policy".equals(arg) || "--out".equals(arg)) {
+                if (i + 1 >= args.length) {
+                    err.println("Missing value for " + arg);
+                    return 2;
+                }
+                Path value = Path.of(args[++i]);
+                switch (arg) {
+                    case "--input" -> inputPath = value;
+                    case "--labels" -> labelsPath = value;
+                    case "--policy" -> policyPath = value;
+                    case "--out" -> outDir = value;
+                    default -> throw new IllegalStateException("Unhandled evaluate option: " + arg);
+                }
+            } else {
+                err.println("Unknown evaluate argument: " + arg);
+                printUsage();
+                return 2;
+            }
+        }
+
+        if (!Files.isRegularFile(inputPath)) {
+            err.println("Input file not found: " + inputPath);
+            return 1;
+        }
+        if (!Files.isRegularFile(labelsPath)) {
+            err.println("Labels file not found: " + labelsPath);
+            return 1;
+        }
+        if (!Files.isRegularFile(policyPath)) {
+            err.println("Policy file not found: " + policyPath);
+            return 1;
+        }
+
+        try {
+            BatchEvaluationResult batch = engine.evaluate(inputPath, policyPath);
+            HoldoutEvaluator.EvaluationReport report = holdoutEvaluator.evaluate(batch, labelsPath);
+            holdoutEvaluator.writeReport(report, outDir);
+            if (!report.schemaErrors().isEmpty()) {
+                err.println("Evaluation schema errors:");
+                for (String schemaError : report.schemaErrors()) {
+                    err.println("  " + schemaError);
+                }
+                err.println("  Report written: " + outDir.resolve(HoldoutEvaluator.REPORT_FILE_NAME)
+                        .toAbsolutePath());
+                return 2;
+            }
+            out.println("VoiceGuard evaluation complete (policy " + batch.summary().policyVersion() + ")");
+            out.println("  Calls evaluated: " + report.callsEvaluated());
+            out.println("  Non-PASS labels: " + report.labelRows());
+            out.println("  Report written:  " + outDir.resolve(HoldoutEvaluator.REPORT_FILE_NAME).toAbsolutePath());
+            return 0;
+        } catch (Exception e) {
+            err.println("Evaluation failed: " + e.getMessage());
+            return 1;
+        }
+    }
+
     private void printUsage() {
         out.println("Usage:");
         out.println("  voiceguard [--input <calls.jsonl>] [--policy <policy.json>] [--out <dir>]"
@@ -246,5 +324,7 @@ public final class VoiceGuardCli {
         out.println("  voiceguard verify [--out <dir>]");
         out.println("  voiceguard replay [--input <calls.jsonl>] --policy-a <policy.json>"
                 + " --policy-b <policy.json> [--out <dir>]");
+        out.println("  voiceguard evaluate [--input <calls.jsonl>] [--labels <labels.csv>]"
+                + " [--policy <policy.json>] [--out <dir>]");
     }
 }

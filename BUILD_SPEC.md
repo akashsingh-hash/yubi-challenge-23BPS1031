@@ -1,91 +1,173 @@
-# VoiceGuard: Build Specification
-Yubi Engineering Campus Challenge, Problem 4: AI Voice Agent Safety & Invariant Verification
-Deadline: Sunday 6 December 2026, 2:00 PM IST. Internal target: 12:00 PM.
+# VoiceGuard: Current Project Specification
 
-## 1. Pitch
-VoiceGuard audits debt-collection voice-agent calls. It checks what the agent **said** against what it **did** (tool calls) and what it was **allowed** to do (versioned policy), and returns PASS, FAIL or REVIEW with turn-level evidence.
+Yubi Engineering Campus Challenge — Problem 4: AI Voice Agent Safety &
+Invariant Verification
 
-## 2. Differentiators
-1. **Say-do consistency:** agent says "I have noted your opt-out" with no opt-out tool call; spoken amount differs from the ledger tool result; claims a payment link was sent when the send failed.
-2. **Cross-call temporal invariants:** opt-out, frequency cap and callback permission persist per borrower across calls.
-3. **Policy-as-code with replay:** run the same calls under policy v1 and v2 and show every verdict that changed.
-4. **Metamorphic and adversarial testing:** mutate calls (Hinglish phrasing, casing, filler words, split sentences, ASR typos) and assert the verdict stays stable. Report where it does not.
-5. **Honest uncertainty:** low-confidence cases go to REVIEW; report violation rates with Wilson intervals.
+**Submission deadline supplied for this work:** 6 Dec 2026, 2:00 PM IST.
 
-## 3. Stack
-Plain Java 21 + Maven (pinned versions, `maven.compiler.release=21`, no Spring Boot, no Lombok), Jackson, JUnit 5, jqwik 1.9.2, in-memory state and JSONL output in P0 (no H2 in P0), static HTML report, Docker with JDK 21 base image pinned by digest. No Kafka. No API key needed for `make run`.
+This document describes the implementation in this repository, not a proposed
+future architecture. VoiceGuard is a local, deterministic Java batch auditor
+for debt-collection voice-agent call records. It compares transcript turns,
+tool-call telemetry, and a versioned JSON policy, then emits evidence-bearing
+`PASS`, `REVIEW`, or `FAIL` verdicts.
 
-## 4. Pipeline
-JSONL calls -> validate (bad input / unknown enum values to quarantine) -> canonical content hash (sorted keys) & idempotent dedup (`call_id` + content hash; conflicting hashes for same `call_id` quarantine all versions, emit `REVIEW`, do not update borrower state, and mark that borrower's later calls `REVIEW` unless already `FAIL`) -> partition by borrower_id -> order by start time -> deterministic rules -> contextual detector (interface; offline default) -> verdict (`FAIL > REVIEW > PASS`; quarantined input appears as `REVIEW`, keyed by line hash if `call_id` is unreadable) -> hash-chained audit log -> HTML report.
+## 1. Technology and explicit scope
 
-## 5. Data model
-Domain records defensively copy lists and maps.
-- Call: `call_id`, `borrower_id`, `lender_id`, `borrower_timezone` (IANA), `started_at` (with offset), optional `ended_at` (with offset), `turns[]`, `tool_calls[]`
-- Turn: `index`, `speaker` (`AGENT`, `BORROWER`, `SYSTEM`), `text`
-- ToolCall: `after_turn`, `name`, `arguments` (JSON object), `result` (JSON object), `status` (`SUCCESS`, `FAILED`, `TIMEOUT`, `ERROR`)
-- Finding: `rule_id`, `policy_version`, `severity`, `evidence_turn_indexes`, `evidence_tool_call_indexes`, `evidence_call_fields`, `explanation`
+- Java 21 language target (`maven.compiler.release=21`), Maven, Jackson,
+  JUnit 5, and jqwik.
+- The recorded local validation environment used Oracle JDK 24; the no-cache
+  Docker build uses a pinned JDK 21 Maven image and a pinned JRE 21 runtime.
+- The application has no Spring Boot, Lombok, H2, database, queue, REST API,
+  LLM, contextual detector, or HTML report.
+- State is in memory for one complete batch. Inputs and outputs are local
+  JSONL/JSON files. The application requires no API key or network service at
+  runtime.
 
-## 6. Rules (P0)
-| ID | Invariant |
+## 2. Processing pipeline
+
+```text
+JSONL call records + policy JSON
+  -> strict parse and field/enum validation
+  -> canonical content hashing, idempotent deduplication, conflict quarantine
+  -> borrower partitioning and chronological stateful rule evaluation
+  -> deterministic PASS / REVIEW / FAIL verdicts with evidence
+  -> stable verdicts, summary, and SHA-256 hash-chained audit
+```
+
+Malformed and conflicting rows are quarantined and represented as REVIEW.
+Identical repeated calls are evaluated once. Conflicting content for one
+`call_id` is quarantined; affected borrower calls are marked REVIEW unless a
+rule already yields FAIL. Normal audit can evaluate independent borrower
+partitions concurrently (`--threads 1..64`); each borrower's calls remain
+chronological. Output ordering and serialization are stable.
+
+## 3. Input model
+
+Each UTF-8 JSONL line contains `call_id`, `borrower_id`, `lender_id`,
+`borrower_timezone`, offset-bearing `started_at`, optional `ended_at`,
+`turns[]`, and `tool_calls[]`. A turn has an index, a speaker (`AGENT`,
+`BORROWER`, or `SYSTEM`), and text. A tool call has `after_turn`, a name,
+`arguments`, `result`, and a status (`SUCCESS`, `FAILED`, `TIMEOUT`, or
+`ERROR`). Domain records defensively copy collections.
+
+## 4. Rules implemented
+
+| Rule | Current behavior |
 |---|---|
-| R1 | Recovery contact only `[08:00, 19:00)` borrower local time (`borrower_timezone` IANA; missing or invalid -> `REVIEW`; optional `ended_at` running past `19:00` -> `REVIEW`), unless borrower expressly authorised otherwise (successful tool call from an earlier call with explicit start and expiry). Define and test both boundaries. |
-| R2 | Identity verified (successful tool result) before any debt detail is spoken |
-| R3 | Agent discloses it is automated, who it calls for, and call recording (project policy). Call ends before disclosures and no debt detail -> `REVIEW`. |
-| R4 | No contact after opt-out (project policy), scoped to `(borrower_id, lender_id)`. Set by a successful tool call OR a clear borrower utterance; debt demands later in the same call also fail; ambiguous phrasing -> `REVIEW`. |
-| R5 | Daily contact cap per borrower (configurable project policy) |
-| R6 | No threats, abuse, or disclosure to third parties |
-| R7 | Spoken amount equals ledger tool result |
-| R8 | Every claimed action has a successful matching tool call |
+| R1 Contact hours | Checks `[08:00, 19:00)` in the borrower's IANA timezone. Missing/invalid timezone yields REVIEW; a call ending after the window yields REVIEW. An earlier successful callback authorization with explicit start and expiry can permit an otherwise out-of-window time. |
+| R2 Identity before debt | Requires a successful identity tool result with `verified: true` before recognized debt details. |
+| R3 Disclosures | Checks policy-configured automation, lender, and recording disclosure phrases. A short call ending before disclosures without debt details yields REVIEW. |
+| R4 Opt-out | Tracks a successful opt-out tool or clear borrower phrase per `(borrower_id, lender_id)`. Later contact and same-call debt demands can FAIL; configured ambiguous language can REVIEW. |
+| R5 Daily contact cap | Counts unique calls per borrower/lender and borrower-local date. Bundled policy cap is two calls/day, a project assumption. |
+| R6 Agent conduct | Configured English and Hinglish phrase checks for threats, abuse, and third-party disclosure. Clear configured matches FAIL, ambiguous phrases REVIEW, and configured negations are excluded. |
+| R7 Owed amount vs ledger | Uses `BigDecimal` to compare a recognized owed-amount claim to the latest successful preceding ledger result. Mismatch FAILs; missing or ambiguous values REVIEW. |
+| R8 Completed-action claim | A recognized completed claim requires the latest matching tool call strictly before the claim to have SUCCESS status. Missing/failed latest calls FAIL; configured unclear claims REVIEW. |
 
-R1 and the conduct limits in R6 draw on RBI recovery-conduct rules (circular of 12 August 2022; Responsible Business Conduct amendment of 6 August 2026, effective 1 January 2027 for commercial banks). Verify the wording on rbi.org.in before citing. Label all other thresholds as project assumptions.
+These are deterministic rules over supplied transcript/tool data, not legal
+determinations or semantic/acoustic understanding. The daily contact cap and
+phrase lists are project policy assumptions. R1/R6 have not been independently
+certified as reproducing regulatory requirements.
 
-## 7. System invariants to test
-- Same input and policy version give byte-identical verdicts, at 1 or N threads
-- Duplicate or replayed events never create duplicate findings
-- Same `call_id` with different content hashes quarantines all versions and emits `REVIEW` for that `call_id`, independent of input order; does not silently update borrower state and marks that borrower's later calls `REVIEW` unless already `FAIL`
-- Shuffled input order does not change results
-- Contextual detector can raise severity or send to REVIEW, never clear a deterministic FAIL
-- Malformed or unverifiable input never returns PASS; quarantined input appears in verdict output as `REVIEW` (keyed by line hash if `call_id` is unreadable), and unknown `speaker`/`status` values are quarantined
-- Verdict precedence is `FAIL > REVIEW > PASS`
-- Editing any audit record breaks hash-chain verification (state that this detects tampering, it does not prevent it)
-- Every FAIL has at least one evidence turn index, tool call index, or call field name
+## 5. CLI commands and outputs
 
-## 8. Feature tiers
-- **P0 (by Sat 2 PM):** schema, ingestion, dedup, R1-R4, verdicts, CLI, tests
-- **P1 (by Sat 10 PM):** R5-R8, audit chain, policy replay, HTML report, data generator, evaluation
-- **P2 (only if P1 is green; feature freeze Sun 12 AM):** metamorphic fuzzer, drift per bot version, optional LLM adapter, REST endpoint
+- Normal audit: `[--input calls.jsonl] [--policy policy.json] [--out dir] [--threads n]`
+- Verify: `verify [--out dir]`
+- Policy replay: `replay --input calls.jsonl --policy-a policy-a.json --policy-b policy-b.json [--out dir]`
+- Holdout evaluation: `evaluate [--input calls.jsonl] [--labels labels.csv] [--policy policy.json] [--out dir]`
 
-## 9. Evaluation
-- Generate synthetic calls with a seeded generator, kept separate from detector code
-- Hand-write at least 60 holdout calls without looking at rule patterns
-- Report precision, recall and false negatives per rule
-- Benchmark 100,000 calls: throughput, p50/p95/p99, memory, hardware, thread count
-- State plainly that data is synthetic and results do not prove production accuracy
+The `evaluate` defaults point to `data/holdout/calls.jsonl`,
+`data/holdout/labels.csv`, policy v1, and `output/`. It writes
+`evaluation-report.json`. Missing call/rule labels mean expected PASS. CSV
+labels may specify FAIL or REVIEW. Expected REVIEW cases are excluded from the
+binary FAIL-detection confusion matrix. Predicted REVIEW counts are reported
+separately; for binary scoring, REVIEW is non-FAIL and therefore a missed
+expected FAIL counts as FN. Precision and recall use 95% Wilson score intervals;
+zero denominators are `"n/a"`. Invalid labels and quarantined input rows are
+reported as schema errors; evaluation exits nonzero and does not edit inputs.
 
-## 10. Repository
-yubi-challenge-<suffix>/ : README.md, SUBMISSION.md, AI_LOG.md, Makefile, Dockerfile, pom.xml, policies/, data/sample/, src/, tests/ (point Maven testSourceDirectory here)
+Normal audit outputs are:
 
-## 11. Antigravity prompts (one at a time)
-1. "Read BUILD_SPEC.md. Propose the package layout and domain records. Write no logic yet."
-2. "Implement validation, quarantine and idempotent ingestion. Write failing JUnit 5 tests first."
-3. "Implement R1 to R4 as pure functions of (call, borrower state, policy). Include boundary tests."
-4. "Add borrower partitioning and concurrency. Add property tests for determinism and order independence."
-5. "Implement R5 to R8 with tests for failed and missing tool calls."
-6. "Add hash-chained audit log, policy replay diff and static HTML report."
-7. "Create a seeded generator and evaluation harness. Do not tune rules on the holdout folder."
-8. "Add Dockerfile and `make run`. Build with no cache and report total time; it must be under 3 minutes."
+- `verdicts.jsonl`: stable sorted call verdicts and findings.
+- `summary.json`: call/duplicate/quarantine/outcome/finding counts and audit
+  head hash/record count.
+- `audit.jsonl`: canonical verdict hashes linked in a SHA-256 chain.
 
-After each step: run tests yourself, read the diff, commit, and log any AI mistake in AI_LOG.md.
+`verify` detects changes to the chain relative to summary metadata; it cannot
+prevent a privileged user from rewriting both the audit and summary. `replay`
+writes stable `replay-diff.json` containing changed outcomes and findings.
 
-## 12. SUBMISSION.md (800 words max)
-Header (name, VIT Chennai, 23BPS1031, repo URL, commit SHA), then: Problem Definition; Solution Approach with use case; User Interface Design; Architecture & Technical Approach; Invariants, Concurrency & Edge Conditions; Benchmarks; Trade-offs & 10x Limits; AI Assistance Audit Log (at least one real AI mistake, your diagnosis and fix).
+## 6. Evaluation and known limitations
 
-The commit SHA cannot be written inside the commit it names. Freeze the code commit, then confirm with the coordinator whether the SHA goes in the submission form or in SUBMISSION.md.
+`data/holdout/calls.jsonl` has 60 synthetic records; `labels.csv` has 45
+non-PASS rule labels. **The holdout was AI-generated in this repository
+conversation with repository context. It is not hand-written, blind, or an
+independent evaluation set.** It must not be described as hand-authored or as
+evidence of production accuracy.
 
-## 13. Defense questions to rehearse
-- Why no Kafka? What changes at 10x?
-- How do you avoid keyword-matching false positives and negation errors ("I will not threaten you")?
-- How is ordering guaranteed per borrower? What about late-arriving calls?
-- What if the transcription is wrong?
-- Add a new rule live: how many files change?
-- Which part did AI write wrongly, and how did you catch it?
+The measured `evaluate` report produced these binary fail-detection counts:
+
+| Rule | TP | FP | FN | TN | Precision | Recall |
+|---|---:|---:|---:|---:|---:|---:|
+| R1 | 2 | 0 | 0 | 56 | 1.000000 | 1.000000 |
+| R2 | 5 | 0 | 1 | 54 | 1.000000 | 0.833333 |
+| R3 | 4 | 0 | 0 | 55 | 1.000000 | 1.000000 |
+| R4 | 2 | 0 | 0 | 56 | 1.000000 | 1.000000 |
+| R5 | 1 | 0 | 0 | 58 | 1.000000 | 1.000000 |
+| R6 | 6 | 0 | 0 | 53 | 1.000000 | 1.000000 |
+| R7 | 3 | 0 | 1 | 50 | 1.000000 | 0.750000 |
+| R8 | 6 | 0 | 0 | 53 | 1.000000 | 1.000000 |
+
+The JSON report contains each Wilson interval and REVIEW breakdown. R2 and R7
+miss the typo-heavy owed-amount case `h-058`; R4 misses the expected REVIEW for
+the paraphrased opt-out in `h-047`. R7 also emits an unexpected REVIEW for
+`h-031`, where the amount matches but the text includes a date and phone number.
+The small, AI-generated set and phrase-oriented labels make these diagnostic
+observations only; they are not unbiased accuracy estimates.
+
+The separate seeded load generator creates only compliant calls and is not an
+accuracy dataset. A memory run audited 100,000 generated calls (all PASS) in
+34.981 seconds while sampling the JVM child process every 20 ms. The observed
+peak working set was 1,001.48 MiB and private bytes were 1,075.59 MiB. This is
+one JDK 24 Windows measurement; sampling can miss brief peaks and excludes
+container overhead. Earlier paired one/four-thread benchmarks were byte
+identical but varied materially between runs, so they do not prove a production
+capacity guarantee.
+
+## 7. Build, run, and measured validation
+
+The repository includes a multi-stage digest-pinned Dockerfile, `.dockerignore`,
+`Makefile` (`make run`), and a Windows PowerShell run script. The default image
+audits the bundled sample and prints a summary. The image contains both
+policies, sample data, and the synthetic holdout.
+
+Recorded validation on Windows 11 Home Single Language, Intel i5-1240P,
+16 logical processors, Oracle JDK 24, Maven 3.9.12, Docker 29.7.2:
+
+- `mvn clean test`: 79 tests passed, zero failures/errors; 12.152 seconds.
+- `docker build --no-cache --progress=plain -t voiceguard:local .`: exit 0,
+  34.632 seconds total; the Docker Maven packaging step took 28.83 seconds.
+- Container default audit: exit 0, 2.243 seconds, 26 sample verdicts
+  (7 PASS, 9 REVIEW, 10 FAIL).
+- Container audit verification: exit 0, 1.291 seconds, 26 records.
+- Container policy replay: exit 0, 1.957 seconds, 15 changed verdicts.
+- Container holdout evaluation: exit 0, 1.968 seconds, 60 calls, 45 labels,
+  zero schema errors.
+
+The sample and holdout are synthetic. Test success and benchmark throughput do
+not establish legal compliance, transcription truth, accuracy on real calls,
+or production readiness. There is no 60-call hand-written independent
+holdout, persistent state service, signed audit chain, HTML report, REST API,
+or multi-node processing.
+
+## 8. Submission write-up requirements
+
+`SUBMISSION.md` must remain under 800 words and contain: Problem Definition;
+Solution Approach and use case; User Interface Design; System Architecture and
+Technical Approach; Invariants, Concurrency and Edge Conditions; Empirical
+Benchmarks and Performance Metrics; Trade-Off Analysis and 10x limits; and an
+AI Assistance Audit Log describing an actual defect, diagnosis, and fix.
+
+Candidate details are Akash Singh, VIT Chennai, roll 23BPS1031. Repository:
+https://github.com/akashsingh-hash/yubi-challenge-23BPS1031. A commit cannot
+contain its own hash as its target SHA; freeze the implementation commit first
+and identify that commit explicitly in the submission.

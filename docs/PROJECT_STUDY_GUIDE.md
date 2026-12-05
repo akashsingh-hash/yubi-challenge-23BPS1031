@@ -46,6 +46,7 @@ Important project areas:
 | [`src/main/java/com/voiceguard/engine/`](../src/main/java/com/voiceguard/engine/) | Batch orchestration, outputs, audit verification, and replay |
 | [`policies/`](../policies/) | Policy v1 and v2 JSON files |
 | [`data/sample/calls.jsonl`](../data/sample/calls.jsonl) | Synthetic calls, duplicates, conflicts, and malformed examples |
+| [`data/holdout/`](../data/holdout/) | 60-call synthetic evaluation input and non-PASS labels |
 | [`tests/`](../tests/) | Unit, rule, ingestion, policy, and CLI end-to-end tests |
 | [`Dockerfile`](../Dockerfile), [`Makefile`](../Makefile) | Container build and one-command sample run |
 
@@ -219,8 +220,8 @@ summary can recompute them.
 mvn clean test
 ```
 
-Tests live under `tests/`. The latest full implementation run passed 75 tests,
-including the concurrency parity and thread-argument validation checks.
+Tests live under `tests/`. The latest `mvn clean test` run passed 79 tests,
+including evaluation metrics, zero-denominator handling, and schema-error cases.
 
 ### Repeatable throughput benchmark
 
@@ -232,8 +233,36 @@ single-thread batches of 1,000 calls each (after one excluded warm-up). Results
 are written to `target/benchmark/benchmark-results.json`. Batch percentiles
 include JVM startup, ingestion, evaluation, serialization, and audit writing;
 they are not per-call latencies. The generated inputs contain no known
-violations, so these measurements say nothing about detector accuracy. Peak
-memory is not measured.
+violations, so these measurements say nothing about detector accuracy.
+
+### Evaluate the labeled holdout
+
+The CLI command `evaluate` uses `data/holdout/calls.jsonl` and
+`data/holdout/labels.csv` by default, or accepts explicit `--input`, `--labels`,
+`--policy`, and `--out` paths. It writes `evaluation-report.json` with
+per-rule TP/FP/FN/TN, precision, recall, 95% Wilson intervals, and separate
+REVIEW counts. Missing call/rule labels mean expected PASS. Expected REVIEW
+labels are excluded from binary confusion counts; actual REVIEW predictions
+are reported separately. A zero denominator is `n/a`. Invalid labels or
+quarantined calls are reported as schema errors, and the command exits 2
+without changing the input files.
+
+The holdout contains 60 synthetic calls and 45 non-PASS label rows. It was
+AI-generated in this repository session with repository context, so it is not
+hand-written, independent, or blind. The current run evaluated all calls with
+zero schema errors and exposed R2/R7 misses for an ASR-typo amount claim, an R4
+miss for an opt-out paraphrase, and an R7 REVIEW on a matching amount followed
+by date/phone digits. These results are useful for identifying gaps but are
+not production-accuracy evidence.
+
+### Peak memory measurement
+
+[`scripts/measure-memory.ps1`](../scripts/measure-memory.ps1) generates
+100,000 seeded compliant calls and samples the actual Java child process's
+Windows `WorkingSet64` and `PrivateMemorySize64` every 20 ms while the audit
+runs. On the recorded Windows 11 / JDK 24 / i5-1240P environment, the run took
+34.981 seconds and observed peaks of 1,001.48 MiB working set and 1,075.59 MiB
+private bytes. Sampling may miss brief peaks and excludes Docker overhead.
 
 ### Run with Docker
 

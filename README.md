@@ -1,8 +1,8 @@
 # yubi-challenge-23BPS1031
 VoiceGuard: safety and invariant auditing for AI voice agents (Yubi Challenge, Problem 4)
 
-For a complete walkthrough of the architecture, rules, data flow, outputs, and
-study notes, see the [project study guide](docs/PROJECT_STUDY_GUIDE.md).
+For a walkthrough of the architecture, rules, data flow, and outputs, see the
+[project study guide](docs/PROJECT_STUDY_GUIDE.md).
 
 ## Run with Docker
 
@@ -47,7 +47,7 @@ chronological. The default is one thread, and the accepted range is 1–64. For
 example, add `--threads 4` to the explicit invocation above. `verify` and
 `replay` remain sequential.
 
-The sample dataset contains synthetic calls only.
+The bundled sample dataset contains synthetic calls only.
 
 ## Generate a repeatable load workload
 
@@ -67,10 +67,80 @@ excluded warm-up. It writes JSON results under
 `target\benchmark\benchmark-results.json`. You can reduce the run for a smoke
 test with `.\scripts\benchmark.ps1 -BatchCount 2 -CallsPerBatch 100`.
 Percentiles describe whole-batch process wall time, including JVM startup, not
-individual-call latency. Memory is not currently measured. Changing the seed
-changes the selected safe disclosure variants; the same seed and count produce
-byte-identical input. The generator does not create rule violations or
-ground-truth labels.
+individual-call latency. The workload is all compliant and therefore cannot
+measure rule accuracy. Changing the seed changes safe disclosure variants;
+the same seed and count produce byte-identical input.
+
+Measure sampled process memory for a 100,000-call audit with:
+
+```powershell
+.\scripts\measure-memory.ps1
+```
+
+The script samples the Java child process's Windows working set and private
+bytes every 20 ms, checks that all 100,000 generated calls pass, and writes
+`target\memory-measurement\memory-results.json`. A sampled peak may miss
+short-lived spikes and excludes Docker overhead.
+
+## Evaluate the synthetic holdout
+
+The 60-call holdout and its non-PASS labels are in `data/holdout/`. The calls
+are synthetic and AI-generated, not hand-written or blind: they were generated
+with repository context. Treat the results as an evaluation harness check, not
+independent proof of generalization or real-world accuracy.
+
+Build the jar and run the evaluation:
+
+```powershell
+mvn -DskipTests package
+java -jar target\voiceguard.jar evaluate `
+  --input data\holdout\calls.jsonl `
+  --labels data\holdout\labels.csv `
+  --policy policies\policy-v1.json `
+  --out target\holdout-evaluation
+```
+
+The command writes `evaluation-report.json` with per-rule TP/FP/FN/TN,
+precision and recall, 95% Wilson intervals, and separate REVIEW counts.
+Unlisted call/rule pairs mean expected PASS. Expected REVIEW labels are reported
+separately and excluded from the binary confusion matrix; actual REVIEW counts
+are also split by expected outcome. A zero denominator is reported as `n/a`.
+Malformed calls or invalid labels produce schema errors and exit code 2; the
+evaluation command does not edit either input file.
+
+The Docker image contains this holdout too. After building the image, run:
+
+```powershell
+docker run --rm --mount "type=bind,source=$output,target=/app/output" voiceguard:local `
+  evaluate --out /app/output/evaluation
+```
+
+The container defaults resolve the bundled holdout paths and policy v1.
+
+## Verified run evidence
+
+On the recorded Windows 11 / JDK 24 / Maven 3.9.12 environment:
+
+- `mvn clean test`: 79 tests passed, zero failures/errors, Maven-reported
+  12.152 seconds.
+- `docker build --no-cache --progress=plain -t voiceguard:local .`: succeeded
+  in 34.632 seconds total; the Docker Maven packaging step took 28.83 seconds.
+- Container default audit: 2.243 seconds, 23 accepted calls, 2 duplicates,
+  4 quarantined rows, 26 verdicts (7 PASS, 9 REVIEW, 10 FAIL).
+- Container audit verification: 1.291 seconds, 26 records verified.
+- Container policy replay: 1.957 seconds, 15 changed verdicts.
+- Container holdout evaluation: 1.968 seconds, 60 calls evaluated, 45
+  non-PASS label rows, zero schema errors.
+- 100,000-call, all-PASS memory run: 34.981 seconds while sampling every
+  20 ms; peak observed working set 1,001.48 MiB and private bytes 1,075.59
+  MiB. This is one sampled Windows process run, not a capacity guarantee.
+
+The holdout evaluation found two intended R2/R7 false negatives on an ASR-typo
+amount claim (`h-058`), an R4 REVIEW miss on a natural opt-out paraphrase
+(`h-047`), and an unexpected R7 REVIEW for a matching amount followed by a date
+and phone number (`h-031`). See the report for the full per-rule confusion
+counts and intervals. These results are from a small AI-generated synthetic
+set and must not be presented as production accuracy.
 
 ## R5 daily cap and R6 agent conduct
 
