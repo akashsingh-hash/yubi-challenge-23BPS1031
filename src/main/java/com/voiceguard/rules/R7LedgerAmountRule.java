@@ -31,12 +31,13 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
     private static final String AMOUNT_TOKEN =
             "(?:\\d{1,3}(?:,\\d{3})+|\\d{1,7})(?:\\.\\d{1,2})?";
     private static final Pattern LEADING_AMOUNT = Pattern.compile(
-            "^\\s*(?:₹\\s*|(?i:rs\\.?|inr)\\s*)?(" + AMOUNT_TOKEN + ")(?![\\p{L}\\p{N},/:-])",
+            "^\\s*(?:₹\\s*|(?i:rs\\.?|inr)\\s*)?(" + AMOUNT_TOKEN + ")"
+                    + "(?![\\p{L}\\p{N}/:-]|,(?=\\d))",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern ALTERNATE_AMOUNT = Pattern.compile(
             "^\\s*(?:or|and)\\s+(?:₹\\s*|(?i:rs\\.?|inr)\\s*)?(" + AMOUNT_TOKEN
-                    + ")(?![\\p{L}\\p{N},/:-])",
+                    + ")(?![\\p{L}\\p{N}/:-]|,(?=\\d))",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern LEDGER_AMOUNT = Pattern.compile(

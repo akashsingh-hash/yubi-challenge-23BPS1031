@@ -46,7 +46,7 @@ Important project areas:
 | [`src/main/java/com/voiceguard/engine/`](../src/main/java/com/voiceguard/engine/) | Batch orchestration, outputs, audit verification, and replay |
 | [`policies/`](../policies/) | Policy v1 and v2 JSON files |
 | [`data/sample/calls.jsonl`](../data/sample/calls.jsonl) | Synthetic calls, duplicates, conflicts, and malformed examples |
-| [`data/holdout/`](../data/holdout/) | 60-call synthetic evaluation input and non-PASS labels |
+| [`data/holdout/`](../data/holdout/) | 60-call synthetic development set and non-PASS labels (legacy path) |
 | [`tests/`](../tests/) | Unit, rule, ingestion, policy, and CLI end-to-end tests |
 | [`Dockerfile`](../Dockerfile), [`Makefile`](../Makefile) | Container build and one-command sample run |
 
@@ -220,8 +220,8 @@ summary can recompute them.
 mvn clean test
 ```
 
-Tests live under `tests/`. The latest `mvn clean test` run passed 79 tests,
-including evaluation metrics, zero-denominator handling, and schema-error cases.
+Tests live under `tests/`. The latest `mvn clean test` run passed 80 tests in
+13.621 seconds, including the h-031 R7 regression and evaluation cases.
 
 ### Repeatable throughput benchmark
 
@@ -235,7 +235,7 @@ include JVM startup, ingestion, evaluation, serialization, and audit writing;
 they are not per-call latencies. The generated inputs contain no known
 violations, so these measurements say nothing about detector accuracy.
 
-### Evaluate the labeled holdout
+### Evaluate the labeled development set
 
 The CLI command `evaluate` uses `data/holdout/calls.jsonl` and
 `data/holdout/labels.csv` by default, or accepts explicit `--input`, `--labels`,
@@ -247,13 +247,16 @@ are reported separately. A zero denominator is `n/a`. Invalid labels or
 quarantined calls are reported as schema errors, and the command exits 2
 without changing the input files.
 
-The holdout contains 60 synthetic calls and 45 non-PASS label rows. It was
+The development set contains 60 synthetic calls and 45 non-PASS label rows and
+remains at the historical `data/holdout/` path for compatibility. It was
 AI-generated in this repository session with repository context, so it is not
-hand-written, independent, or blind. The current run evaluated all calls with
-zero schema errors and exposed R2/R7 misses for an ASR-typo amount claim, an R4
-miss for an opt-out paraphrase, and an R7 REVIEW on a matching amount followed
-by date/phone digits. These results are useful for identifying gaps but are
-not production-accuracy evidence.
+hand-written, independent, or blind. Before the R7 fix, the evaluation exposed
+R2/R7 misses on an ASR-typo amount claim (`h-058`), an R4 REVIEW miss on an
+opt-out paraphrase (`h-047`), and an unexpected R7 REVIEW on `h-031`. After the
+fix, `h-031` has no R7 finding and R7 `review_on_expected_pass` changes from 1
+to 0; binary confusion counts are unchanged. No phrases were added for
+`h-047` or `h-058`. Preserve the original metrics as the before baseline; these
+development-set results are not production-accuracy evidence.
 
 ### Peak memory measurement
 

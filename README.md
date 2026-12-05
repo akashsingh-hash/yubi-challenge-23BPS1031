@@ -53,8 +53,8 @@ The bundled sample dataset contains synthetic calls only.
 
 The JDK-only generator is separate from the audit rules. It emits unique,
 synthetic, policy-compliant calls with two calls per borrower and seeded
-disclosure-text variation. This is a throughput workload, not an accuracy
-holdout. Run the repeatable 100,000-call benchmark from PowerShell:
+disclosure-text variation. This is a throughput workload, not the labeled
+development set. Run the repeatable 100,000-call benchmark from PowerShell:
 
 ```powershell
 .\scripts\benchmark.ps1
@@ -82,12 +82,14 @@ bytes every 20 ms, checks that all 100,000 generated calls pass, and writes
 `target\memory-measurement\memory-results.json`. A sampled peak may miss
 short-lived spikes and excludes Docker overhead.
 
-## Evaluate the synthetic holdout
+## Evaluate the synthetic development set
 
-The 60-call holdout and its non-PASS labels are in `data/holdout/`. The calls
-are synthetic and AI-generated, not hand-written or blind: they were generated
-with repository context. Treat the results as an evaluation harness check, not
-independent proof of generalization or real-world accuracy.
+The 60-call synthetic development set and its non-PASS labels remain under the
+historical `data/holdout/` path for CLI and Docker compatibility. The calls are
+AI-generated with repository context, not hand-written or blind. Since `h-031`
+informed an R7 fix, this is development data, not an independent holdout; its
+results are diagnostic and do not establish generalization or real-world
+accuracy.
 
 Build the jar and run the evaluation:
 
@@ -97,7 +99,7 @@ java -jar target\voiceguard.jar evaluate `
   --input data\holdout\calls.jsonl `
   --labels data\holdout\labels.csv `
   --policy policies\policy-v1.json `
-  --out target\holdout-evaluation
+  --out target\development-evaluation
 ```
 
 The command writes `evaluation-report.json` with per-rule TP/FP/FN/TN,
@@ -108,39 +110,44 @@ are also split by expected outcome. A zero denominator is reported as `n/a`.
 Malformed calls or invalid labels produce schema errors and exit code 2; the
 evaluation command does not edit either input file.
 
-The Docker image contains this holdout too. After building the image, run:
+The Docker image contains this development set too. After building the image, run:
 
 ```powershell
 docker run --rm --mount "type=bind,source=$output,target=/app/output" voiceguard:local `
   evaluate --out /app/output/evaluation
 ```
 
-The container defaults resolve the bundled holdout paths and policy v1.
+The container defaults resolve the bundled development-set paths and policy v1.
 
 ## Verified run evidence
 
 On the recorded Windows 11 / JDK 24 / Maven 3.9.12 environment:
 
-- `mvn clean test`: 79 tests passed, zero failures/errors, Maven-reported
-  12.152 seconds.
+- `mvn clean test`: 80 tests passed, zero failures/errors, Maven-reported
+  13.621 seconds after the R7 fix.
+- The Docker results below are pre-fix measurements; Docker was not rebuilt
+  for this R7-only update.
 - `docker build --no-cache --progress=plain -t voiceguard:local .`: succeeded
   in 34.632 seconds total; the Docker Maven packaging step took 28.83 seconds.
 - Container default audit: 2.243 seconds, 23 accepted calls, 2 duplicates,
   4 quarantined rows, 26 verdicts (7 PASS, 9 REVIEW, 10 FAIL).
 - Container audit verification: 1.291 seconds, 26 records verified.
 - Container policy replay: 1.957 seconds, 15 changed verdicts.
-- Container holdout evaluation: 1.968 seconds, 60 calls evaluated, 45
+- Container development-set evaluation (before the R7 fix): 1.968 seconds, 60 calls evaluated, 45
   non-PASS label rows, zero schema errors.
 - 100,000-call, all-PASS memory run: 34.981 seconds while sampling every
   20 ms; peak observed working set 1,001.48 MiB and private bytes 1,075.59
   MiB. This is one sampled Windows process run, not a capacity guarantee.
 
-The holdout evaluation found two intended R2/R7 false negatives on an ASR-typo
-amount claim (`h-058`), an R4 REVIEW miss on a natural opt-out paraphrase
-(`h-047`), and an unexpected R7 REVIEW for a matching amount followed by a date
-and phone number (`h-031`). See the report for the full per-rule confusion
-counts and intervals. These results are from a small AI-generated synthetic
-set and must not be presented as production accuracy.
+Before the R7 fix, development-set evaluation found two intended R2/R7 false
+negatives on an ASR-typo amount claim (`h-058`), an R4 REVIEW miss on a natural
+opt-out paraphrase (`h-047`), and an unexpected R7 REVIEW for a matching amount
+followed by a date and phone number (`h-031`). After the fix, `h-031` no longer
+has an R7 finding; the binary R7 counts are unchanged, while
+`review_on_expected_pass` drops from 1 to 0. No phrases were added for
+`h-047` or `h-058`. See the report for per-rule counts and intervals. These
+results are from a small AI-generated synthetic development set and must not
+be presented as production accuracy.
 
 ## R5 daily cap and R6 agent conduct
 

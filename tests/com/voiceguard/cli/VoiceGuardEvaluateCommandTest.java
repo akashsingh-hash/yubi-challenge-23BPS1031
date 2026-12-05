@@ -22,7 +22,7 @@ class VoiceGuardEvaluateCommandTest {
     Path tempDir;
 
     @Test
-    void evaluatesHoldoutByRuleAndReportsReviewAndWilsonIntervals() throws Exception {
+    void evaluatesDevelopmentSetByRuleAndReportsReviewAndWilsonIntervals() throws Exception {
         Path output = tempDir.resolve("evaluation");
         CliRun run = runCli(
                 "evaluate",
@@ -52,7 +52,7 @@ class VoiceGuardEvaluateCommandTest {
 
         JsonNode r7 = rule(report, "R7_LEDGER_AMOUNT");
         assertEquals(1, r7.path("false_negatives").asInt());
-        assertEquals(1, r7.path("review_on_expected_pass").asInt());
+        assertEquals(0, r7.path("review_on_expected_pass").asInt());
     }
 
     @Test

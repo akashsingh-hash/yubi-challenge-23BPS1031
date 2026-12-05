@@ -73,10 +73,11 @@ certified as reproducing regulatory requirements.
 - Normal audit: `[--input calls.jsonl] [--policy policy.json] [--out dir] [--threads n]`
 - Verify: `verify [--out dir]`
 - Policy replay: `replay --input calls.jsonl --policy-a policy-a.json --policy-b policy-b.json [--out dir]`
-- Holdout evaluation: `evaluate [--input calls.jsonl] [--labels labels.csv] [--policy policy.json] [--out dir]`
+- Development-set evaluation: `evaluate [--input calls.jsonl] [--labels labels.csv] [--policy policy.json] [--out dir]`
 
-The `evaluate` defaults point to `data/holdout/calls.jsonl`,
-`data/holdout/labels.csv`, policy v1, and `output/`. It writes
+The `evaluate` defaults point to the development data in the historical
+`data/holdout/calls.jsonl` and `data/holdout/labels.csv` paths, policy v1, and
+`output/`. The paths are retained for CLI/Docker compatibility. The command writes
 `evaluation-report.json`. Missing call/rule labels mean expected PASS. CSV
 labels may specify FAIL or REVIEW. Expected REVIEW cases are excluded from the
 binary FAIL-detection confusion matrix. Predicted REVIEW counts are reported
@@ -98,13 +99,15 @@ writes stable `replay-diff.json` containing changed outcomes and findings.
 
 ## 6. Evaluation and known limitations
 
-`data/holdout/calls.jsonl` has 60 synthetic records; `labels.csv` has 45
-non-PASS rule labels. **The holdout was AI-generated in this repository
-conversation with repository context. It is not hand-written, blind, or an
-independent evaluation set.** It must not be described as hand-authored or as
-evidence of production accuracy.
+The development set at `data/holdout/calls.jsonl` has 60 synthetic records;
+`labels.csv` has 45 non-PASS rule labels. It was AI-generated in this
+repository conversation with repository context, not hand-written or blind.
+Since `h-031` informed an R7 fix, it is development data, not an independent
+holdout or evidence of production accuracy.
 
-The measured `evaluate` report produced these binary fail-detection counts:
+Before the R7 comma-boundary fix, the `evaluate` report produced these binary
+fail-detection counts; these original results are retained as the "before"
+baseline:
 
 | Rule | TP | FP | FN | TN | Precision | Recall |
 |---|---:|---:|---:|---:|---:|---:|
@@ -117,12 +120,13 @@ The measured `evaluate` report produced these binary fail-detection counts:
 | R7 | 3 | 0 | 1 | 50 | 1.000000 | 0.750000 |
 | R8 | 6 | 0 | 0 | 53 | 1.000000 | 1.000000 |
 
-The JSON report contains each Wilson interval and REVIEW breakdown. R2 and R7
-miss the typo-heavy owed-amount case `h-058`; R4 misses the expected REVIEW for
-the paraphrased opt-out in `h-047`. R7 also emits an unexpected REVIEW for
-`h-031`, where the amount matches but the text includes a date and phone number.
-The small, AI-generated set and phrase-oriented labels make these diagnostic
-observations only; they are not unbiased accuracy estimates.
+The JSON report contains each Wilson interval and REVIEW breakdown. Before
+the fix, R2 and R7 missed the typo-heavy owed-amount case `h-058`, R4 missed
+the expected REVIEW for the paraphrased opt-out in `h-047`, and R7 emitted an
+unexpected REVIEW for `h-031`. After the fix, `h-031` has no R7 finding and
+`review_on_expected_pass` changes from 1 to 0; binary R7 counts are unchanged.
+No phrases were added for `h-047` or `h-058`. This small AI-generated
+development set and phrase-oriented labels are diagnostic only.
 
 The separate seeded load generator creates only compliant calls and is not an
 accuracy dataset. A memory run audited 100,000 generated calls (all PASS) in
@@ -138,25 +142,28 @@ capacity guarantee.
 The repository includes a multi-stage digest-pinned Dockerfile, `.dockerignore`,
 `Makefile` (`make run`), and a Windows PowerShell run script. The default image
 audits the bundled sample and prints a summary. The image contains both
-policies, sample data, and the synthetic holdout.
+policies, sample data, and the synthetic development set.
 
 Recorded validation on Windows 11 Home Single Language, Intel i5-1240P,
 16 logical processors, Oracle JDK 24, Maven 3.9.12, Docker 29.7.2:
 
-- `mvn clean test`: 79 tests passed, zero failures/errors; 12.152 seconds.
+- `mvn clean test`: 80 tests passed, zero failures/errors; 13.621 seconds
+  (after the R7 fix).
+- The Docker build and container timings below are previously recorded,
+  before the R7 fix; Docker was not rebuilt for this update.
 - `docker build --no-cache --progress=plain -t voiceguard:local .`: exit 0,
   34.632 seconds total; the Docker Maven packaging step took 28.83 seconds.
 - Container default audit: exit 0, 2.243 seconds, 26 sample verdicts
   (7 PASS, 9 REVIEW, 10 FAIL).
 - Container audit verification: exit 0, 1.291 seconds, 26 records.
 - Container policy replay: exit 0, 1.957 seconds, 15 changed verdicts.
-- Container holdout evaluation: exit 0, 1.968 seconds, 60 calls, 45 labels,
-  zero schema errors.
+- Container development-set evaluation before the R7 fix: exit 0,
+  1.968 seconds, 60 calls, 45 labels, zero schema errors.
 
-The sample and holdout are synthetic. Test success and benchmark throughput do
+The sample and development set are synthetic. Test success and benchmark throughput do
 not establish legal compliance, transcription truth, accuracy on real calls,
 or production readiness. There is no 60-call hand-written independent
-holdout, persistent state service, signed audit chain, HTML report, REST API,
+evaluation set, persistent state service, signed audit chain, HTML report, REST API,
 or multi-node processing.
 
 ## 8. Submission write-up requirements

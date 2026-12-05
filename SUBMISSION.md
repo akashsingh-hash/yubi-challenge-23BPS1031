@@ -3,7 +3,7 @@
 **Candidate Name:** Akash Singh
 **Institution & Roll Identifier:** VIT Chennai | 23BPS1031
 **GitHub Repository:** https://github.com/akashsingh-hash/yubi-challenge-23BPS1031
-**Target Commit Hash:** 800c203eb1033f8024f15c60645655d21c20db22
+**Target Commit Hash:** pending freeze commit SHA
 
 ## 1. Problem Definition
 
@@ -11,7 +11,7 @@ VoiceGuard audits debt-collection voice-agent call records for mismatches betwee
 
 ## 2. Solution Approach with Use Case
 
-An operator supplies JSONL calls and a versioned policy. VoiceGuard validates and deduplicates records, quarantines malformed/conflicting input, evaluates calls chronologically by borrower, and writes verdicts, summary, and audit chain. `verify` checks the chain; `replay` compares policies; `evaluate` scores holdout labels.
+An operator supplies JSONL calls and a versioned policy. VoiceGuard validates and deduplicates records, quarantines malformed/conflicting input, evaluates calls chronologically by borrower, and writes verdicts, summary, and audit chain. `verify` checks the chain; `replay` compares policies; `evaluate` scores development-set labels.
 
 ## 3. User Interface
 
@@ -27,9 +27,9 @@ Malformed input is quarantined as `REVIEW`; verdict precedence is `FAIL > REVIEW
 
 ## 6. Empirical Benchmarks & Performance Metrics
 
-Recorded Windows 11 / Intel i5-1240P / 16 logical processors / Oracle JDK 24 / Maven 3.9.12 results: `mvn clean test` passed 79 tests in 12.152 seconds. A no-cache Docker build took 34.632 seconds; container sample audit took 2.243 seconds, verify 1.291 seconds, and replay 1.957 seconds. A seeded 100,000-call all-PASS audit took 34.981 seconds under 20 ms process-memory sampling; observed peak working set was 1,001.48 MiB and private bytes 1,075.59 MiB. These are single-machine measurements; sampling can miss brief peaks and excludes Docker overhead.
+On Windows 11 / i5-1240P / 16 logical processors / JDK 24 / Maven 3.9.12, `mvn clean test` passed 80 tests in 13.621 seconds. Previous pre-fix no-cache Docker build: 34.632 seconds; container audit/verify/replay: 2.243/1.291/1.957 seconds. Docker was not rebuilt for this R7-only update. A seeded 100,000-call all-PASS audit took 34.981 seconds under 20 ms process-memory sampling; observed peak working set was 1,001.48 MiB and private bytes 1,075.59 MiB. These are single-machine measurements; sampling can miss brief peaks and excludes Docker overhead.
 
-The 60-call holdout is synthetic and AI-generated in this repository conversation with repository context; it is not hand-written, blind, or independent. Its FAIL-detection metrics (95% Wilson intervals) were:
+The 60-call synthetic development set (legacy path `data/holdout/`) was AI-generated here with repository context; it is not hand-written, blind, or independent. The following FAIL-detection metrics (95% Wilson intervals) are the **before-fix** baseline:
 
 | Rule | TP/FP/FN/TN | Precision (95% CI) | Recall (95% CI) |
 |---|---|---|---|
@@ -42,7 +42,7 @@ The 60-call holdout is synthetic and AI-generated in this repository conversatio
 | R7 | 3/0/1/50 | 1.000 [0.439, 1.000] | 0.750 [0.301, 0.954] |
 | R8 | 6/0/0/53 | 1.000 [0.610, 1.000] | 1.000 [0.610, 1.000] |
 
-Expected REVIEW cases are excluded from the binary matrix and actual REVIEW predictions are reported separately. The set exposed R2/R7 misses on an ASR-typo case, an R4 paraphrase REVIEW miss, and an unexpected R7 REVIEW when a date/phone number followed a matching amount. This small, AI-generated set is diagnostic only; it does not demonstrate production accuracy.
+Expected REVIEW cases are excluded from the binary matrix and actual REVIEW predictions are reported separately. Before the fix, R2/R7 missed `h-058`, R4 missed the expected REVIEW on `h-047`, and R7 unexpectedly reviewed `h-031`. After the fix, `h-031` has no R7 finding and `review_on_expected_pass` drops from 1 to 0; binary counts are unchanged. No phrases were added for `h-047` or `h-058`. These development metrics are diagnostic only, not production-accuracy evidence.
 
 ## 7. Trade-Off Analysis & 10x Limits
 

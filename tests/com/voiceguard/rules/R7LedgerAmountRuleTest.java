@@ -6,11 +6,14 @@ import com.voiceguard.domain.Call;
 import com.voiceguard.domain.CallVerdict;
 import com.voiceguard.domain.Finding;
 import com.voiceguard.domain.Policy;
+import com.voiceguard.domain.RuleId;
 import com.voiceguard.domain.Speaker;
 import com.voiceguard.domain.ToolCall;
 import com.voiceguard.domain.ToolStatus;
 import com.voiceguard.domain.Turn;
 import com.voiceguard.domain.VerdictOutcome;
+import com.voiceguard.engine.BatchEvaluationResult;
+import com.voiceguard.engine.VoiceGuardEngine;
 import com.voiceguard.policy.PolicyLoader;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -108,6 +111,21 @@ class R7LedgerAmountRuleTest {
         );
         assertEquals(VerdictOutcome.PASS, result.outcome());
         assertTrue(result.findings().stream().noneMatch(f -> f.ruleId().name().equals("R7_LEDGER_AMOUNT")));
+    }
+
+    @Test
+    void doesNotReviewMatchingH031AmountFollowedByDateAndPhoneDigits() throws Exception {
+        BatchEvaluationResult batch = new VoiceGuardEngine().evaluate(
+                Path.of("data/holdout/calls.jsonl"),
+                Path.of("policies/policy-v1.json")
+        );
+        CallVerdict h031 = batch.verdicts().stream()
+                .filter(verdict -> "h-031".equals(verdict.callId()))
+                .findFirst()
+                .orElseThrow();
+
+        assertTrue(h031.findings().stream().noneMatch(f -> f.ruleId() == RuleId.R7_LEDGER_AMOUNT),
+                () -> "Unexpected R7 finding: " + h031.findings());
     }
 
     private static CallVerdict evaluate(String speech, List<ToolCall> tools) {

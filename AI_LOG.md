@@ -102,3 +102,29 @@ this log.
 - Verification: `mvn clean test` passed 79/79. No-cache Docker build succeeded
   in 34.632 seconds; container audit, verify, replay, and evaluation all exited
   0. No new dependencies were added.
+
+## Entry 11: R7 amount followed by a comma
+
+- When: 5 Dec 2026, after evaluating the labeled 60-call set.
+- AI flaw: R7 returned REVIEW for `h-031` even though the owed amount matched
+  the preceding successful ledger result. The amount was followed by a comma,
+  date, and phone number.
+- Test-first diagnosis: Added a regression using the unchanged `h-031` call.
+  It failed because the amount boundary rejected every following comma, so R7
+  could not identify the spoken amount.
+- Fix: The amount boundary now rejects a comma only when it is followed by a
+  digit, preserving numeric grouping protection while allowing a comma as
+  sentence punctuation. No policy phrases were added for `h-047` or `h-058`;
+  policies and call/label data were not edited.
+- Development-set status: Since `h-031` informed this fix, the former
+  holdout is now described as a synthetic development set. Its files remain
+  under the historical `data/holdout/` path for CLI and Docker compatibility.
+  The pre-fix results are retained and labeled "before"; post-fix, the
+  unexpected R7 REVIEW for `h-031` is gone. R7's binary confusion counts are
+  unchanged because that expected-PASS REVIEW was already counted as non-FAIL;
+  `review_on_expected_pass` changes from 1 to 0.
+- Verification: The new h-031 regression failed before the change. The R7
+  rule tests passed 7/7 afterward. The first clean full-suite run then caught
+  the stale evaluation expectation (1 -> 0); after updating it,
+  `mvn clean test` passed 80/80 in 13.621 seconds. The development-set
+  evaluation completed with 60 calls, 45 labels, and zero schema errors.
