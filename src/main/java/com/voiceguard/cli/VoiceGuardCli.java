@@ -51,6 +51,7 @@ public final class VoiceGuardCli {
         Path inputPath = DEFAULT_INPUT;
         Path policyPath = DEFAULT_POLICY;
         Path outDir = DEFAULT_OUT;
+        int threadCount = 1;
 
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -80,6 +81,26 @@ public final class VoiceGuardCli {
                     }
                     outDir = Path.of(args[++i]);
                 }
+                case "--threads" -> {
+                    if (i + 1 >= args.length) {
+                        err.println("Missing value for --threads");
+                        return 2;
+                    }
+                    try {
+                        threadCount = Integer.parseInt(args[++i]);
+                    } catch (NumberFormatException e) {
+                        err.println("Invalid value for --threads: " + args[i]);
+                        return 2;
+                    }
+                    if (threadCount < 1) {
+                        err.println("--threads must be at least 1");
+                        return 2;
+                    }
+                    if (threadCount > VoiceGuardEngine.MAX_THREAD_COUNT) {
+                        err.println("--threads must not exceed " + VoiceGuardEngine.MAX_THREAD_COUNT);
+                        return 2;
+                    }
+                }
                 default -> {
                     err.println("Unknown argument: " + arg);
                     printUsage();
@@ -98,7 +119,7 @@ public final class VoiceGuardCli {
         }
 
         try {
-            BatchEvaluationResult result = engine.evaluate(inputPath, policyPath);
+            BatchEvaluationResult result = engine.evaluate(inputPath, policyPath, threadCount);
             engine.writeOutputs(result, outDir);
             BatchSummary s = result.summary();
             out.println("VoiceGuard audit complete (policy " + s.policyVersion() + ")");
@@ -220,7 +241,8 @@ public final class VoiceGuardCli {
 
     private void printUsage() {
         out.println("Usage:");
-        out.println("  voiceguard [--input <calls.jsonl>] [--policy <policy.json>] [--out <dir>]");
+        out.println("  voiceguard [--input <calls.jsonl>] [--policy <policy.json>] [--out <dir>]"
+                + " [--threads <n>]");
         out.println("  voiceguard verify [--out <dir>]");
         out.println("  voiceguard replay [--input <calls.jsonl>] --policy-a <policy.json>"
                 + " --policy-b <policy.json> [--out <dir>]");

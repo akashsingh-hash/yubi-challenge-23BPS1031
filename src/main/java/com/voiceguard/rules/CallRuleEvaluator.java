@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Evaluates R1-R4, R7, and R8 over a call, borrower state, policy, and optional borrower conflict.
+ * Evaluates R1-R8 over a call, borrower state, policy, and optional borrower conflict.
  */
 public final class CallRuleEvaluator {
 
@@ -25,6 +25,8 @@ public final class CallRuleEvaluator {
                 new R2IdentityBeforeDebtRule(),
                 new R3MandatoryDisclosureRule(),
                 new R4OptOutRespectedRule(),
+                new R5DailyContactCapRule(),
+                new R6AgentConductRule(),
                 new R7LedgerAmountRule(),
                 new R8ActionClaimRule()
         );

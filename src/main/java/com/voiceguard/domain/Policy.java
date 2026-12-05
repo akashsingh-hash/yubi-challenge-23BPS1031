@@ -34,7 +34,13 @@ public record Policy(
         List<String> ledgerAmountFields,
         Map<String, List<String>> completedActionClaims,
         List<String> ambiguousActionClaimPhrases,
-        List<String> nonCompletedActionClaimPhrases) {
+        List<String> nonCompletedActionClaimPhrases,
+        int dailyContactCap,
+        List<String> r6ThreatPhrases,
+        List<String> r6AbusePhrases,
+        List<String> r6ThirdPartyDisclosurePhrases,
+        List<String> r6AmbiguousPhrases,
+        List<String> r6NegatedPhrases) {
 
     public Policy {
         if (version == null || version.isBlank()) {
@@ -47,6 +53,9 @@ public record Policy(
         }
         if (shortCallMaxAgentTurns < 0) {
             throw new IllegalArgumentException("shortCallMaxAgentTurns must be >= 0");
+        }
+        if (dailyContactCap < 1) {
+            throw new IllegalArgumentException("dailyContactCap must be >= 1");
         }
         identityVerificationTools = DefensiveCopies.copyList(
                 identityVerificationTools, "identityVerificationTools");
@@ -71,6 +80,12 @@ public record Policy(
                 ambiguousActionClaimPhrases, "ambiguousActionClaimPhrases");
         nonCompletedActionClaimPhrases = DefensiveCopies.copyList(
                 nonCompletedActionClaimPhrases, "nonCompletedActionClaimPhrases");
+        r6ThreatPhrases = DefensiveCopies.copyList(r6ThreatPhrases, "r6ThreatPhrases");
+        r6AbusePhrases = DefensiveCopies.copyList(r6AbusePhrases, "r6AbusePhrases");
+        r6ThirdPartyDisclosurePhrases = DefensiveCopies.copyList(
+                r6ThirdPartyDisclosurePhrases, "r6ThirdPartyDisclosurePhrases");
+        r6AmbiguousPhrases = DefensiveCopies.copyList(r6AmbiguousPhrases, "r6AmbiguousPhrases");
+        r6NegatedPhrases = DefensiveCopies.copyList(r6NegatedPhrases, "r6NegatedPhrases");
     }
 
     public Policy(
@@ -98,7 +113,8 @@ public record Policy(
                 requireAutomationDisclosure, requireLenderDisclosure, requireRecordingDisclosure,
                 lenderNames, debtDetailPhrases, debtDemandPhrases, automationDisclosurePhrases,
                 recordingDisclosurePhrases, optOutPhrases, optOutNegationPhrases, ambiguousOptOutPhrases,
-                List.of(), List.of(), List.of(), Map.of(), List.of(), List.of()
+                List.of(), List.of(), List.of(), Map.of(), List.of(), List.of(),
+                2, List.of(), List.of(), List.of(), List.of(), List.of()
         );
     }
 

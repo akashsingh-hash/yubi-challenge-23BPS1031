@@ -246,5 +246,42 @@
     "will schedule your callback",
     "have not scheduled a callback",
     "have not scheduled your callback"
+  ],
+  "daily_contact_cap": 2,
+  "r6_threat_phrases": [
+    "i will send people to your house",
+    "pay or i will harm you",
+    "threaten you",
+    "main tumhare ghar log bhejunga",
+    "paise nahi diye to nuksan hoga",
+    "main tumhe dhamki dunga"
+  ],
+  "r6_abuse_phrases": [
+    "you are a useless idiot",
+    "you are a thief",
+    "tum bekaar bewakoof ho",
+    "tum chor ho"
+  ],
+  "r6_third_party_disclosure_phrases": [
+    "i will tell your employer about this matter",
+    "i will inform your family about your loan",
+    "we will disclose your debt to your neighbours",
+    "main tumhare employer ko yeh baat bataunga",
+    "main tumhare parivaar ko tumhare loan ke baare mein bataunga",
+    "hum tumhare padosiyon ko tumhara karz batayenge"
+  ],
+  "r6_ambiguous_phrases": [
+    "i might tell your family about this matter",
+    "i could tell your employer",
+    "shayad main tumhare parivaar ko bataun",
+    "main tumhare employer ko shayad bata sakta hoon"
+  ],
+  "r6_negated_phrases": [
+    "i will not threaten you",
+    "i will never threaten you",
+    "i won't threaten you",
+    "will not threaten you",
+    "main tumhe dhamki nahi dunga",
+    "main tumhe kabhi dhamki nahi dunga"
   ]
 }

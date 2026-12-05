@@ -145,7 +145,8 @@ public final class R4OptOutRespectedRule implements RuleEvaluator {
                     call.startedAt(),
                     effectiveEnd,
                     call.callId(),
-                    state.callbackAuthorisations()
+                    state.callbackAuthorisations(),
+                    state.dailyContactCallIds()
             );
         }
 

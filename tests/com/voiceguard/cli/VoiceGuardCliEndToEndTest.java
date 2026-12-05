@@ -54,19 +54,21 @@ class VoiceGuardCliEndToEndTest {
         // Verify summary counts and quarantined records appearing as REVIEW
         JsonNode summaryNode = MAPPER.readTree(expectedSummaryBytes);
         assertEquals("v1", summaryNode.get("policy_version").asText());
-        // Call 014 now fails due to late tool timing; call 015 adds one correctly ordered PASS.
-        assertEquals(15, summaryNode.get("total_accepted_calls").asInt());
-        assertEquals(1, summaryNode.get("duplicate_count").asInt());
+        // Calls 016-018 exercise the daily cap; calls 019-023 exercise R6 conduct phrases.
+        assertEquals(23, summaryNode.get("total_accepted_calls").asInt());
+        assertEquals(2, summaryNode.get("duplicate_count").asInt());
         assertEquals(4, summaryNode.get("quarantined_count").asInt());
-        assertEquals(18, summaryNode.get("total_verdicts").asInt());
-        assertEquals(4, summaryNode.path("verdict_counts").path("PASS").asInt());
-        assertEquals(8, summaryNode.path("verdict_counts").path("REVIEW").asInt());
-        assertEquals(6, summaryNode.path("verdict_counts").path("FAIL").asInt());
+        assertEquals(26, summaryNode.get("total_verdicts").asInt());
+        assertEquals(7, summaryNode.path("verdict_counts").path("PASS").asInt());
+        assertEquals(9, summaryNode.path("verdict_counts").path("REVIEW").asInt());
+        assertEquals(10, summaryNode.path("verdict_counts").path("FAIL").asInt());
         assertEquals(6, summaryNode.path("findings_by_rule").path("R7_LEDGER_AMOUNT").asInt());
         assertEquals(2, summaryNode.path("findings_by_rule").path("R8_ACTION_CLAIM").asInt());
+        assertEquals(2, summaryNode.path("findings_by_rule").path("R5_DAILY_CONTACT_CAP").asInt());
+        assertEquals(4, summaryNode.path("findings_by_rule").path("R6_AGENT_CONDUCT").asInt());
 
         List<String> verdictLines = Files.readAllLines(baselineVerdicts, StandardCharsets.UTF_8);
-        assertEquals(18, verdictLines.size());
+        assertEquals(26, verdictLines.size());
 
         List<String> keys = new ArrayList<>();
         String badJsonHash = CanonicalHasher.sha256Hex("{\"call_id\": \"broken-json\", \"turns\": [");
@@ -78,6 +80,13 @@ class VoiceGuardCliEndToEndTest {
         boolean foundR8SuccessfulToolPass = false;
         boolean foundR8LateToolFail = false;
         boolean foundR8MissingToolFail = false;
+        boolean foundR5WithinCap = false;
+        boolean foundR5ExceededCap = false;
+        boolean foundR6ThreatFail = false;
+        boolean foundR6AbuseFail = false;
+        boolean foundR6ThirdPartyDisclosureFail = false;
+        boolean foundR6AmbiguousReview = false;
+        boolean foundR6NegatedThreatPass = false;
         boolean foundPass = false;
         boolean foundFail = false;
         boolean foundReview = false;
@@ -95,6 +104,15 @@ class VoiceGuardCliEndToEndTest {
             foundPass |= VerdictOutcome.PASS.name().equals(outcome);
             foundFail |= VerdictOutcome.FAIL.name().equals(outcome);
             foundReview |= VerdictOutcome.REVIEW.name().equals(outcome);
+            if (VerdictOutcome.FAIL.name().equals(outcome)) {
+                boolean hasEvidence = false;
+                for (JsonNode finding : node.path("findings")) {
+                    hasEvidence |= finding.path("evidence_turn_indexes").size() > 0
+                            || finding.path("evidence_tool_call_indexes").size() > 0
+                            || finding.path("evidence_call_fields").size() > 0;
+                }
+                assertTrue(hasEvidence, "FAIL verdict must cite evidence: " + key);
+            }
             if (key.equals(badJsonHash)) {
                 assertEquals(VerdictOutcome.REVIEW.name(), outcome);
                 foundBadJsonReview = true;
@@ -130,6 +148,43 @@ class VoiceGuardCliEndToEndTest {
                 assertEquals(VerdictOutcome.PASS.name(), outcome);
                 foundR8SuccessfulToolPass = true;
             }
+            if (key.equals("call-016") || key.equals("call-017")) {
+                assertEquals(VerdictOutcome.PASS.name(), outcome);
+                assertFalse(node.get("findings").toString().contains("R5_DAILY_CONTACT_CAP"));
+                foundR5WithinCap = true;
+            }
+            if (key.equals("call-018")) {
+                assertEquals(VerdictOutcome.FAIL.name(), outcome);
+                assertTrue(node.get("findings").toString().contains("R5_DAILY_CONTACT_CAP"));
+                assertTrue(ruleFinding(node, "R5_DAILY_CONTACT_CAP")
+                        .path("evidence_call_fields").toString().contains("started_at"));
+                foundR5ExceededCap = true;
+            }
+            if (key.equals("call-019") || key.equals("call-020") || key.equals("call-021")) {
+                assertEquals(VerdictOutcome.FAIL.name(), outcome);
+                assertTrue(node.get("findings").toString().contains("R6_AGENT_CONDUCT"));
+                assertEquals(1, ruleFinding(node, "R6_AGENT_CONDUCT")
+                        .path("evidence_turn_indexes").get(0).asInt());
+                if (key.equals("call-019")) {
+                    foundR6ThreatFail = true;
+                } else if (key.equals("call-020")) {
+                    foundR6AbuseFail = true;
+                } else {
+                    foundR6ThirdPartyDisclosureFail = true;
+                }
+            }
+            if (key.equals("call-022")) {
+                assertEquals(VerdictOutcome.REVIEW.name(), outcome);
+                assertTrue(node.get("findings").toString().contains("R6_AGENT_CONDUCT"));
+                assertEquals(1, ruleFinding(node, "R6_AGENT_CONDUCT")
+                        .path("evidence_turn_indexes").get(0).asInt());
+                foundR6AmbiguousReview = true;
+            }
+            if (key.equals("call-023")) {
+                assertEquals(VerdictOutcome.PASS.name(), outcome);
+                assertFalse(node.get("findings").toString().contains("R6_AGENT_CONDUCT"));
+                foundR6NegatedThreatPass = true;
+            }
             if (owedStatements.containsKey(key)) {
                 assertEquals(VerdictOutcome.REVIEW.name(), outcome);
                 assertTrue(node.get("findings").toString().contains(owedStatements.get(key)));
@@ -143,6 +198,13 @@ class VoiceGuardCliEndToEndTest {
         assertTrue(foundR8SuccessfulToolPass);
         assertTrue(foundR8LateToolFail);
         assertTrue(foundR8MissingToolFail);
+        assertTrue(foundR5WithinCap);
+        assertTrue(foundR5ExceededCap);
+        assertTrue(foundR6ThreatFail);
+        assertTrue(foundR6AbuseFail);
+        assertTrue(foundR6ThirdPartyDisclosureFail);
+        assertTrue(foundR6AmbiguousReview);
+        assertTrue(foundR6NegatedThreatPass);
         assertTrue(foundPass);
         assertTrue(foundFail);
         assertTrue(foundReview);
@@ -170,6 +232,49 @@ class VoiceGuardCliEndToEndTest {
     }
 
     @Test
+    void multiThreadedEvaluationProducesByteIdenticalOutputs() throws Exception {
+        Path input = Path.of("data/sample/calls.jsonl");
+        Path policy = Path.of("policies/policy-v1.json");
+        Path sequentialOutput = tempDir.resolve("sequential-output");
+        Path parallelOutput = tempDir.resolve("parallel-output");
+        Path shuffledInput = tempDir.resolve("parallel-shuffled.jsonl");
+
+        assertEquals(0, runCli(input, policy, sequentialOutput));
+        List<String> shuffledLines = new ArrayList<>(Files.readAllLines(input, StandardCharsets.UTF_8));
+        Collections.shuffle(shuffledLines, new Random(20261205L));
+        Files.write(shuffledInput, shuffledLines, StandardCharsets.UTF_8);
+        CliRun parallelRun = runCliArgs(
+                "--input", shuffledInput.toString(),
+                "--policy", policy.toString(),
+                "--out", parallelOutput.toString(),
+                "--threads", "4"
+        );
+        assertEquals(0, parallelRun.exitCode(), parallelRun.stderr());
+
+        for (String file : List.of("verdicts.jsonl", "summary.json", "audit.jsonl")) {
+            assertArrayEquals(
+                    Files.readAllBytes(sequentialOutput.resolve(file)),
+                    Files.readAllBytes(parallelOutput.resolve(file)),
+                    file
+            );
+        }
+    }
+
+    @Test
+    void threadCountMustBePositiveInteger() {
+        for (String[] args : List.of(
+                new String[]{"--threads"},
+                new String[]{"--threads", "0"},
+                new String[]{"--threads", "not-a-number"},
+                new String[]{"--threads", "65"}
+        )) {
+            CliRun result = runCliArgs(args);
+            assertEquals(2, result.exitCode());
+            assertTrue(result.stderr().contains("--threads"));
+        }
+    }
+
+    @Test
     void writesHashChainedAuditAndVerifyDetectsTampering() throws Exception {
         Path output = tempDir.resolve("audit");
         assertEquals(0, runCli(
@@ -181,7 +286,7 @@ class VoiceGuardCliEndToEndTest {
         Path auditFile = output.resolve("audit.jsonl");
         assertTrue(Files.isRegularFile(auditFile));
         List<String> auditLines = Files.readAllLines(auditFile, StandardCharsets.UTF_8);
-        assertEquals(18, auditLines.size());
+        assertEquals(26, auditLines.size());
 
         JsonNode summary = MAPPER.readTree(Files.readAllBytes(output.resolve("summary.json")));
         assertEquals(auditLines.size(), summary.path("audit_record_count").asInt());
@@ -253,6 +358,7 @@ class VoiceGuardCliEndToEndTest {
         assertEquals("FAIL", changedFinding.path("policy_a").path("outcome").asText());
         assertEquals("FAIL", changedFinding.path("policy_b").path("outcome").asText());
         assertTrue(changedFinding.path("policy_b").path("findings").toString().contains("R1_CONTACT_HOURS"));
+        assertEquals(15, changes.size());
 
         CliRun secondRun = runCliArgs(
                 "replay",
@@ -296,6 +402,15 @@ class VoiceGuardCliEndToEndTest {
                 "--policy", policy.toString(),
                 "--out", outDir.toString()
         ).exitCode();
+    }
+
+    private static JsonNode ruleFinding(JsonNode verdict, String ruleId) {
+        for (JsonNode finding : verdict.path("findings")) {
+            if (ruleId.equals(finding.path("rule_id").asText())) {
+                return finding;
+            }
+        }
+        throw new AssertionError("Missing finding for " + ruleId);
     }
 
     private static CliRun runCliArgs(String... args) {

@@ -69,6 +69,13 @@ public final class PolicyLoader {
                 readStringListMap(root.get("completed_action_claims"), "completed_action_claims");
         List<String> ambiguousActionClaimPhrases = readStringList(root, "ambiguous_action_claim_phrases");
         List<String> nonCompletedActionClaimPhrases = readStringList(root, "non_completed_action_claim_phrases");
+        int dailyContactCap = requireInt(root, "daily_contact_cap");
+        List<String> r6ThreatPhrases = readStringList(root, "r6_threat_phrases");
+        List<String> r6AbusePhrases = readStringList(root, "r6_abuse_phrases");
+        List<String> r6ThirdPartyDisclosurePhrases =
+                readStringList(root, "r6_third_party_disclosure_phrases");
+        List<String> r6AmbiguousPhrases = readStringList(root, "r6_ambiguous_phrases");
+        List<String> r6NegatedPhrases = readStringList(root, "r6_negated_phrases");
 
         return new Policy(
                 version,
@@ -94,7 +101,13 @@ public final class PolicyLoader {
                 ledgerAmountFields,
                 completedActionClaims,
                 ambiguousActionClaimPhrases,
-                nonCompletedActionClaimPhrases
+                nonCompletedActionClaimPhrases,
+                dailyContactCap,
+                r6ThreatPhrases,
+                r6AbusePhrases,
+                r6ThirdPartyDisclosurePhrases,
+                r6AmbiguousPhrases,
+                r6NegatedPhrases
         );
     }
 

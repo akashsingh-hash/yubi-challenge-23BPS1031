@@ -141,7 +141,8 @@ public final class R1ContactHoursRule implements RuleEvaluator {
                 state.optOutCallStartedAt(),
                 state.optedOutAt(),
                 state.optOutCallId(),
-                combined
+                combined,
+                state.dailyContactCallIds()
         );
     }
 

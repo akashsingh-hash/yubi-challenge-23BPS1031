@@ -97,6 +97,29 @@ class R1ContactHoursRuleTest {
     }
 
     @Test
+    void appliesContactWindowAtLocalBoundariesAcrossDstTransitions() {
+        RuleResult beforeSpringStart = rule.evaluate(
+                callAt("America/New_York", "2026-03-08T11:59:59Z", null, List.of()),
+                emptyState(), policy);
+        assertEquals(VerdictOutcome.FAIL, beforeSpringStart.outcome());
+
+        RuleResult atSpringStart = rule.evaluate(
+                callAt("America/New_York", "2026-03-08T12:00:00Z", null, List.of()),
+                emptyState(), policy);
+        assertEquals(VerdictOutcome.PASS, atSpringStart.outcome());
+
+        RuleResult beforeFallStart = rule.evaluate(
+                callAt("America/New_York", "2026-11-01T12:59:59Z", null, List.of()),
+                emptyState(), policy);
+        assertEquals(VerdictOutcome.FAIL, beforeFallStart.outcome());
+
+        RuleResult atFallStart = rule.evaluate(
+                callAt("America/New_York", "2026-11-01T13:00:00Z", null, List.of()),
+                emptyState(), policy);
+        assertEquals(VerdictOutcome.PASS, atFallStart.outcome());
+    }
+
+    @Test
     void missingOrInvalidTimezoneReturnsReview() {
         RuleResult missingTz = rule.evaluate(
                 callAt(null, "2026-12-04T10:00:00+05:30", null, List.of()),

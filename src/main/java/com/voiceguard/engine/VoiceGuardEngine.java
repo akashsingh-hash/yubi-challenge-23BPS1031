@@ -32,6 +32,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +48,8 @@ import java.util.TreeSet;
  * and deterministic output serialization ({@code verdicts.jsonl} and {@code summary.json}).
  */
 public final class VoiceGuardEngine {
+
+    public static final int MAX_THREAD_COUNT = 64;
 
     private static final ObjectMapper OUTPUT_MAPPER = JsonMapper.builder()
             .addModule(new JavaTimeModule())
@@ -75,18 +81,28 @@ public final class VoiceGuardEngine {
     }
 
     public BatchEvaluationResult evaluate(Path callsPath, Path policyPath) throws IOException {
+        return evaluate(callsPath, policyPath, 1);
+    }
+
+    public BatchEvaluationResult evaluate(Path callsPath, Path policyPath, int threadCount) throws IOException {
         Objects.requireNonNull(callsPath, "callsPath must not be null");
         Objects.requireNonNull(policyPath, "policyPath must not be null");
+        requirePositiveThreadCount(threadCount);
         Policy policy = policyLoader.load(policyPath);
         IngestionBatch batch = ingestor.ingest(callsPath, policy.version());
-        return evaluateBatch(batch, policy);
+        return evaluateBatch(batch, policy, threadCount);
     }
 
     public BatchEvaluationResult evaluateLines(List<String> lines, Policy policy) {
+        return evaluateLines(lines, policy, 1);
+    }
+
+    public BatchEvaluationResult evaluateLines(List<String> lines, Policy policy, int threadCount) {
         Objects.requireNonNull(lines, "lines must not be null");
         Objects.requireNonNull(policy, "policy must not be null");
+        requirePositiveThreadCount(threadCount);
         IngestionBatch batch = ingestor.ingestLines(lines, policy.version());
-        return evaluateBatch(batch, policy);
+        return evaluateBatch(batch, policy, threadCount);
     }
 
     public void writeOutputs(BatchEvaluationResult result, Path outputDir) throws IOException {
@@ -133,28 +149,24 @@ public final class VoiceGuardEngine {
         return diff;
     }
 
-    private BatchEvaluationResult evaluateBatch(IngestionBatch batch, Policy policy) {
+    private BatchEvaluationResult evaluateBatch(IngestionBatch batch, Policy policy, int threadCount) {
         Map<String, List<IngestedCall>> byBorrower = new TreeMap<>();
         for (IngestedCall ic : batch.acceptedCalls()) {
             byBorrower.computeIfAbsent(ic.call().borrowerId(), ignored -> new ArrayList<>()).add(ic);
         }
 
         List<CallVerdict> verdicts = new ArrayList<>(batch.quarantinedVerdicts());
-
-        for (Map.Entry<String, List<IngestedCall>> entry : byBorrower.entrySet()) {
-            String borrowerId = entry.getKey();
-            BorrowerConflict conflict = batch.conflictsByBorrower().get(borrowerId);
-            Map<BorrowerLenderKey, BorrowerState> stateByLender = new LinkedHashMap<>();
-
-            for (IngestedCall ic : entry.getValue()) {
-                Call call = ic.call();
-                BorrowerLenderKey key = new BorrowerLenderKey(call.borrowerId(), call.lenderId());
-                BorrowerState state = stateByLender.computeIfAbsent(key, BorrowerState::empty);
-                CallEvaluationResult evalResult = ruleEvaluator.evaluate(
-                        call, ic.contentHash(), state, policy, conflict);
-                verdicts.add(evalResult.verdict());
-                stateByLender.put(key, evalResult.nextState());
+        if (threadCount == 1 || byBorrower.size() < 2) {
+            for (Map.Entry<String, List<IngestedCall>> entry : byBorrower.entrySet()) {
+                evaluateBorrower(
+                        entry.getValue(),
+                        batch.conflictsByBorrower().get(entry.getKey()),
+                        policy,
+                        verdicts
+                );
             }
+        } else {
+            evaluateBorrowersInParallel(byBorrower, batch.conflictsByBorrower(), policy, threadCount, verdicts);
         }
 
         verdicts.sort(Comparator.comparing(CallVerdict::key));
@@ -166,6 +178,79 @@ public final class VoiceGuardEngine {
         BatchSummary summary = buildSummary(
                 batch, verdicts, policy.version(), auditHeadHash, auditRecords.size());
         return new BatchEvaluationResult(verdicts, summary, batch, auditRecords);
+    }
+
+    private void evaluateBorrowersInParallel(
+            Map<String, List<IngestedCall>> byBorrower,
+            Map<String, BorrowerConflict> conflictsByBorrower,
+            Policy policy,
+            int requestedThreadCount,
+            List<CallVerdict> verdicts) {
+        List<String> borrowerIds = List.copyOf(byBorrower.keySet());
+        int workerCount = Math.min(requestedThreadCount, borrowerIds.size());
+        ExecutorService executor = Executors.newFixedThreadPool(workerCount);
+        List<Future<List<CallVerdict>>> futures = new ArrayList<>(workerCount);
+        try {
+            for (int workerIndex = 0; workerIndex < workerCount; workerIndex++) {
+                int assignedWorker = workerIndex;
+                futures.add(executor.submit(() -> {
+                    List<CallVerdict> workerVerdicts = new ArrayList<>();
+                    for (int borrowerIndex = assignedWorker;
+                         borrowerIndex < borrowerIds.size();
+                         borrowerIndex += workerCount) {
+                        String borrowerId = borrowerIds.get(borrowerIndex);
+                        evaluateBorrower(
+                                byBorrower.get(borrowerId),
+                                conflictsByBorrower.get(borrowerId),
+                                policy,
+                                workerVerdicts
+                        );
+                    }
+                    return workerVerdicts;
+                }));
+            }
+            for (Future<List<CallVerdict>> future : futures) {
+                verdicts.addAll(future.get());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Parallel borrower evaluation was interrupted", e);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException("Parallel borrower evaluation failed", cause);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private void evaluateBorrower(
+            List<IngestedCall> calls,
+            BorrowerConflict conflict,
+            Policy policy,
+            List<CallVerdict> verdicts) {
+        Map<BorrowerLenderKey, BorrowerState> stateByLender = new LinkedHashMap<>();
+        for (IngestedCall ingestedCall : calls) {
+            Call call = ingestedCall.call();
+            BorrowerLenderKey key = new BorrowerLenderKey(call.borrowerId(), call.lenderId());
+            BorrowerState state = stateByLender.computeIfAbsent(key, BorrowerState::empty);
+            CallEvaluationResult evalResult = ruleEvaluator.evaluate(
+                    call, ingestedCall.contentHash(), state, policy, conflict);
+            verdicts.add(evalResult.verdict());
+            stateByLender.put(key, evalResult.nextState());
+        }
+    }
+
+    private static void requirePositiveThreadCount(int threadCount) {
+        if (threadCount < 1 || threadCount > MAX_THREAD_COUNT) {
+            throw new IllegalArgumentException(
+                    "threadCount must be between 1 and " + MAX_THREAD_COUNT);
+        }
     }
 
     private static BatchSummary buildSummary(

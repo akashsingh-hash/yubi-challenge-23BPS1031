@@ -55,3 +55,17 @@ Tools: Antigravity (Gemini 4 Hydrogen) for code generation; Claude for planning 
 - Diagnosis: The replay end-to-end test found the expected policy version fields missing.
 - Fix: Added explicit JSON property names for both version fields.
 - Verification: The focused CLI end-to-end tests pass, including byte-identical replay output across runs.
+
+## Entry 8: R5 missing-timezone review count
+- When: 4 Dec, adding R5 and R6
+- AI flaw: The first R5 end-to-end expectation counted only the over-cap finding and omitted R5's REVIEW when an existing sample has no borrower timezone.
+- Diagnosis: The focused E2E run reported two R5 findings instead of one; inspection showed the other was the expected uncertainty for `call-010`.
+- Fix: Kept the REVIEW because its borrower-local day cannot be determined, updated the summary expectation, and documented the finding/count effect.
+- Verification: `mvn clean test`, 70/70 passing.
+
+## Entry 9: R6 negation with filler words
+- When: 4 Dec, strengthening R6 adversarial coverage
+- AI flaw: The negation matcher recognized only the configured full sentence, so "I definitely will not threaten you" was incorrectly classified as a clear threat.
+- Diagnosis: Added the filler-word regression assertion first; `mvn -Dtest=R6AgentConductRuleTest test` failed because the result was FAIL instead of PASS.
+- Fix: Added the policy fragment "will not threaten you" to both policy versions so the existing negation stripping handles the filler without changing threat matching elsewhere.
+- Verification: Focused R6/policy tests pass (5/5); `mvn clean test` passes (70/70).
