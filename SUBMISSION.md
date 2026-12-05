@@ -23,7 +23,7 @@ The application targets Java 21 and uses Maven, Jackson, JUnit 5, and jqwik. The
 
 ## 5. Invariants, Concurrency & Edge Conditions
 
-Malformed input is quarantined as `REVIEW`; verdict precedence is `FAIL > REVIEW > PASS`; FAIL findings require evidence. Duplicate calls do not consume additional R5 contacts. Same-borrower calls remain chronological; independent borrowers may run concurrently, and shuffled single-/four-thread outputs were byte-identical in recorded benchmarks. Audit verification detects edits against the stored head/count but cannot prevent an actor rewriting both chain and summary. Phrase-based rules cannot guarantee transcript truth or understand all paraphrases, languages, tone, or ASR errors.
+Malformed input is quarantined as `REVIEW`; precedence is `FAIL > REVIEW > PASS`; FAIL findings require evidence. Duplicates do not consume R5 contacts. Per-borrower calls stay chronological; concurrent runs produced identical shuffled single-/four-thread outputs. Verification detects edits against the stored head/count, but not coordinated rewrites of both chain and summary. Phrase matching cannot guarantee transcript truth or cover every paraphrase, language, tone, or ASR error.
 
 ## 6. Empirical Benchmarks & Performance Metrics
 
@@ -43,23 +43,6 @@ The 60-call synthetic development set (legacy path `data/holdout/`) was AI-gener
 | R8 | 6/0/0/53 | 1.000 [0.610, 1.000] | 1.000 [0.610, 1.000] |
 
 Expected REVIEW cases are excluded from the binary matrix and actual REVIEW predictions are reported separately. Before the fix, R2/R7 missed `h-058`, R4 missed the expected REVIEW on `h-047`, and R7 unexpectedly reviewed `h-031`. After the fix, `h-031` has no R7 finding and `review_on_expected_pass` drops from 1 to 0; binary counts are unchanged. No phrases were added for `h-047` or `h-058`. These development metrics are diagnostic only, not production-accuracy evidence.
-
-### Repo-informed holdout-path evaluation
-
-The 60-call corpus at `data/holdout-blind/` has 46 non-PASS label rows. Despite the directory name, it is **not blind or independent**: the calls were generated in this repository-aware workflow after inspecting the project policy, and the expected labels were revised after inspecting evaluator results. Its metrics below are a consistency check only and must not be used as evidence of generalization or production accuracy. All label `rule_id` values already matched the `RuleId` enum; no renames were made.
-
-The saved policy-v1 evaluation accepted all 60 calls with no schema errors. The label rows matched the policy-v1 outcomes:
-
-| Rule | TP/FP/FN/TN | Expected REVIEW | Actual REVIEW |
-|---|---|---:|---:|
-| R1 | 3/0/0/56 | 1 | 1 |
-| R2 | 6/0/0/54 | 0 | 0 |
-| R3 | 3/0/0/50 | 7 | 7 |
-| R4 | 3/0/0/53 | 4 | 4 |
-| R5 | 1/0/0/59 | 0 | 0 |
-| R6 | 4/0/0/55 | 1 | 1 |
-| R7 | 1/0/0/53 | 6 | 6 |
-| R8 | 5/0/0/54 | 1 | 1 |
 
 A fresh no-cache Docker build and bundled-sample checks passed on 2026-12-05. The container audit accepted 23 unique calls, found 2 duplicates, quarantined 4 rows, and produced 26 verdicts (7 PASS, 9 REVIEW, 10 FAIL). Audit verification passed for all 26 records; policy replay from v1 to v2 reported 15 changed verdicts.
 

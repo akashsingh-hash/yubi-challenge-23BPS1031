@@ -128,3 +128,15 @@ this log.
   the stale evaluation expectation (1 -> 0); after updating it,
   `mvn clean test` passed 80/80 in 13.621 seconds. The development-set
   evaluation completed with 60 calls, 45 labels, and zero schema errors.
+
+## Entry 12: Circular holdout evaluation removed
+
+- When: 5 Dec
+- AI flaw: The expected labels in `data/holdout-blind/` were revised after
+  seeing evaluator output. Reporting the resulting perfect scores as
+  evaluation evidence was circular.
+- Fix: Removed the circular metrics/table and deleted `data/holdout-blind/`.
+  The development-set before metrics and Docker results remain in
+  `SUBMISSION.md`.
+- Verification: `mvn clean test` passed 80/80 after this cleanup. No policies,
+  rules, or `data/holdout/` labels were changed.
