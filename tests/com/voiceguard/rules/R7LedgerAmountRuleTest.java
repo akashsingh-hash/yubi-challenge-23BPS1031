@@ -192,6 +192,9 @@ class R7LedgerAmountRuleTest {
 
         List<ToolCall> ledger = List.of(identityCheck(), ledger(-1, 4500));
         assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "Your payment date is 5 December.",
+                ledger).outcome());
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
                 "Your payment date is five December.",
                 ledger).outcome());
         assertEquals(VerdictOutcome.PASS, evaluateR7(

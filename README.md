@@ -37,7 +37,7 @@ Run the complete Maven suite with one command:
 mvn clean test
 ```
 
-The latest measured run passed 99 tests in 8.421 seconds on the machine listed
+The latest measured run passed 99 tests in 10.332 seconds on the machine listed
 in `SUBMISSION.md`.
 
 ## Run with Docker

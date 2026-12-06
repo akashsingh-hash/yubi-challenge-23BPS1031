@@ -248,21 +248,22 @@ positive. The follow-up in Entry 16 had no separate Claude review.
   not PASS.
 - Fix and tests: A number/month pair is a calendar date only when the number
   is an integer from 1-31 or 1900-2100. Tests cover a 9000 balance followed
-  by modal "may", "march" as a verb, "five December", and "3 May 2026". The
-  modal sentence routes to REVIEW, the march-verb mismatch is FAIL, and the
-  real dates do not trigger R7. No new rule or dependency was added.
-- Verification: `mvn clean test` passed 99 tests in 8.421 s. The final
+  by modal "may", "march" as a verb, "5 December", "five December", and
+  "3 May 2026". The modal sentence routes to REVIEW, the march-verb mismatch
+  is FAIL, and the real dates do not trigger R7. No new rule or dependency
+  was added.
+- Verification: `mvn clean test` passed 99 tests in 10.332 s. The final
   `docker build --no-cache` took 171.176 s; final
   `scripts/run.ps1 -NoCache` completed build, audit, and report in 38.882 s.
   `report.html` was 16,038 bytes; verify passed for 26 records. A first
   PowerShell log-capture attempt failed on Docker native stderr; direct retry
   succeeded. The 60-call evaluation had 45 labels and zero schema errors.
-- AC-powered benchmark after closing browsers/chat apps (VS Code and VPN
+- AC-powered benchmark after closing browser/chat apps (VS Code and VPN
   remained open): 100 batches x 1,000 calls measured p50/p95/p99
   2,296.5/2,715.6/3,493.5 ms, maximum 9,287.8 ms. For 100,000 calls,
   throughput was 1,656.2 calls/s with one thread and 4,679.6 with four;
   outputs were byte-identical. Verification took 1,466.5/1,423.4 ms.
   Twenty-millisecond sampling during a separate 100,000-call audit (all PASS)
   measured 878.66 MiB working set and 956.98 MiB private bytes over 54.197 s.
-  Sampling can miss peaks and does not include Docker overhead. Claude did
-  not separately review Entry 16.
+  Sampling can miss peaks and excludes Docker overhead. Claude did not
+  separately review Entry 16.
