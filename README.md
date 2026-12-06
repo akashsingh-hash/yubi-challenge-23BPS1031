@@ -37,8 +37,7 @@ Run the complete Maven suite with one command:
 mvn clean test
 ```
 
-The latest measured run passed 99 tests in 10.332 seconds on the machine listed
-in `SUBMISSION.md`.
+In a fresh clone, `mvn clean test` passed 99 tests in 8.446 seconds.
 
 ## Run with Docker
 
@@ -52,10 +51,13 @@ On Windows, use the equivalent PowerShell workflow:
 
 Pass `-NoCache` to rebuild without Docker layer cache, or `-Image your-tag` to
 choose a different image name. The script runs both the audit and report
-commands. The latest `.\scripts\run.ps1 -NoCache` completed image build,
-sample audit, and HTML report in 38.882 seconds, under three minutes. The
-separate `docker build --no-cache` took 171.176 seconds. The generated
-`report.html` was 16,038 bytes and audit verification passed for 26 records.
+commands. In a fresh clone, the documented `.\scripts\run.ps1` completed in
+3.843 seconds with Docker cache available. A separately timed
+`.\scripts\run.ps1 -NoCache` completed image build, sample audit, and HTML
+report in 42.467 seconds, under three minutes. `docker build --no-cache`
+took 28.208 seconds. Docker layer or registry caching can change timings
+between runs. The generated `report.html` was 16,038 bytes and audit
+verification passed for 26 records.
 
 For a custom input directory, mount the files and pass container paths:
 
@@ -96,7 +98,7 @@ Run the repeatable synthetic load test from PowerShell:
 It compares single-thread and four-thread full batches, verifies output
 identity, and reports whole-batch process latency percentiles. The workload is
 policy-compliant synthetic traffic and is for throughput, not accuracy.
-On the latest AC-powered run (browsers/chat apps closed; VS Code and VPN
+On the latest AC-powered run (browsers and WhatsApp closed; VS Code and VPN
 remained open), 100 batches of 1,000 calls measured p50/p95/p99 of
 2,296.5/2,715.6/3,493.5 ms (maximum 9,287.8 ms). A 100,000-call batch
 reached 1,656.2 calls/s with one thread and 4,679.6 with four; outputs were
