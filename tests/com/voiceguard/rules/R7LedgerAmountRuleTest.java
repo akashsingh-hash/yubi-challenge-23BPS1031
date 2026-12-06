@@ -179,6 +179,27 @@ class R7LedgerAmountRuleTest {
     }
 
     @Test
+    void onlyTreatsPlausibleDayOrYearNextToMonthAsCalendarDate() {
+        List<ToolCall> mismatchedLedger = List.of(identityCheck(), ledger(-1, 8500));
+        RuleResult mayBeModal = evaluateR7(
+                "Your balance of 9000 may be paid today.",
+                mismatchedLedger);
+        assertEquals(VerdictOutcome.REVIEW, mayBeModal.outcome());
+        assertTrue(mayBeModal.findings().stream().anyMatch(f -> f.ruleId() == RuleId.R7_LEDGER_AMOUNT));
+        assertEquals(VerdictOutcome.FAIL, evaluateR7(
+                "Your balance is 9000; now we march through the payment details.",
+                mismatchedLedger).outcome());
+
+        List<ToolCall> ledger = List.of(identityCheck(), ledger(-1, 4500));
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "Your payment date is five December.",
+                ledger).outcome());
+        assertEquals(VerdictOutcome.PASS, evaluateR7(
+                "Your scheduled payment is 3 May 2026.",
+                ledger).outcome());
+    }
+
+    @Test
     void reviewsMalformedOrMultipleSpelledOutMoneyAmounts() {
         assertEquals(VerdictOutcome.REVIEW, evaluateR7(
                 "Your payable balance is one one hundred rupees.",

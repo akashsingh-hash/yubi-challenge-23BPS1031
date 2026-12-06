@@ -269,8 +269,15 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
     }
 
     private static boolean isCalendarDate(List<WordToken> tokens, int first, int end) {
-        return (first > 0 && MONTH_NAMES.contains(tokens.get(first - 1).text()))
+        boolean adjacentMonth = (first > 0 && MONTH_NAMES.contains(tokens.get(first - 1).text()))
                 || (end < tokens.size() && MONTH_NAMES.contains(tokens.get(end).text()));
+        if (!adjacentMonth) {
+            return false;
+        }
+        List<String> numberWords = tokens.subList(first, end).stream()
+                .map(WordToken::text)
+                .toList();
+        return isPlausibleCalendarNumber(parseWordAmount(numberWords));
     }
 
     private static boolean isCalendarDate(String text, int start, int end) {
@@ -285,8 +292,26 @@ public final class R7LedgerAmountRule implements RuleEvaluator {
                 break;
             }
         }
-        return (previousWord != null && MONTH_NAMES.contains(previousWord))
+        boolean adjacentMonth = (previousWord != null && MONTH_NAMES.contains(previousWord))
                 || (nextWord != null && MONTH_NAMES.contains(nextWord));
+        if (!adjacentMonth) {
+            return false;
+        }
+        String rawNumber = text.substring(start, end).replace(",", "");
+        if (rawNumber.contains(".")) {
+            return false;
+        }
+        return isPlausibleCalendarNumber(new BigDecimal(rawNumber));
+    }
+
+    private static boolean isPlausibleCalendarNumber(BigDecimal number) {
+        if (number == null || number.stripTrailingZeros().scale() > 0) {
+            return false;
+        }
+        return (number.compareTo(BigDecimal.ONE) >= 0
+                        && number.compareTo(BigDecimal.valueOf(31)) <= 0)
+                || (number.compareTo(BigDecimal.valueOf(1900)) >= 0
+                        && number.compareTo(BigDecimal.valueOf(2100)) <= 0);
     }
 
     private static BigDecimal parseWordAmount(List<String> words) {
