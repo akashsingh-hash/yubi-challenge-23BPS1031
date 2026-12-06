@@ -20,7 +20,7 @@ Deterministic lexical rules and explicit review keep results reproducible and de
 
 ## 3 User Interface Design (CLI and HTML report)
 
-CLI commands support audit, report, verify, replay and evaluate. `make run` and `scripts/run.ps1` produce verdicts, summary, audit chain and `report.html` from the sample. The self-contained report shows turns, findings and counts with escaped text; no server is required.
+CLI supports audit, report, verify, replay and evaluate. `scripts/run.ps1` produces sample verdicts, summary, audit chain and `report.html`. The self-contained report shows turns, findings and counts with escaped text; no server required.
 
 ## 4 System Architecture & Technical Approach
 
@@ -38,7 +38,7 @@ The 60-call synthetic development evaluation (45 labels, zero schema errors) mea
 
 On AC power (browsers and WhatsApp closed; VS Code and VPN open), 100 cold batches of 1,000 calls had p50/p95/p99 2,296.5/2,715.6/3,493.5 ms (max 9,287.8). A 100,000-call batch reached 1,656.2/4,679.6 calls/s on 1/4 threads with identical output; verification took 1,466.5/1,423.4 ms. Separate 20 ms JVM sampling over 100,000 PASS calls measured 878.66 MiB working set and 956.98 MiB private bytes over 54.197 s; sampled peaks may be missed, Docker excluded.
 
-Machine: Windows 11 Home Single Language, Intel i5-1240P, 16 logical processors, Java 24, Maven 3.9.12; target Java 21. Fresh-clone `mvn clean test`: 99 tests, 8.446 s. Fresh-clone documented `.\scripts\run.ps1`: 3.843 s (cached); `.\scripts\run.ps1 -NoCache`: 42.467 s; standalone `docker build --no-cache`: 28.208 s. Docker layer or registry caching can change timings between runs. Report was 16,038 bytes; verify passed for 26 records. Re-run on Linux with Docker: `make run` exit 0; sample gave 26 verdicts (6 PASS, 10 REVIEW, 10 FAIL); `verify` passed; 99 tests passed. `make` was unavailable on Windows; equivalent Makefile commands passed individually (build 1.814 s, audit 1.685 s, report 0.883 s).
+Machine: Windows 11 Home Single Language, Intel i5-1240P, 16 logical processors, Java 24, Maven 3.9.12; target Java 21. Fresh-clone `mvn clean test`: 99 tests, 8.446 s. Fresh-clone documented `.\scripts\run.ps1`: 3.843 s (cached); `.\scripts\run.ps1 -NoCache`: 42.467 s; standalone `docker build --no-cache`: 28.208 s. Docker layer or registry caching can change timings between runs. Report was 16,038 bytes. Both run paths work: `scripts/run.ps1` (fresh clone, cached 3.843 s and `-NoCache` 42.467 s) and the equivalent Makefile commands run individually in PowerShell (build 1.814 s, audit 1.685 s, report 0.883 s), each producing 26 verdicts (6 PASS, 10 REVIEW, 10 FAIL) and a `report.html`, with `verify` passing for 26 records. `make` itself was unavailable on Windows. Code is unchanged since commit 70ab856; later commits are documentation only.
 
 ## 7 Trade-Off Analysis & Scalability Limits
 

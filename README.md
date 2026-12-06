@@ -30,9 +30,8 @@ model, so results are reproducible and need no API key or network access.
   `verify` command that checks it against the summary.
 - **Policy versioning and replay**: `policy-v1.json` and `policy-v2.json` are
   bundled. `replay` shows which verdicts change between two policies.
-- **Self-contained HTML report**: an outcome dashboard (counts, proportion bar,
-  findings per rule), CSS-only FAIL/REVIEW/PASS filters, and transcripts joined
-  to verdict evidence, with the evidence turns highlighted. Text is escaped. It
+- **Self-contained HTML report**: per-record outcomes, expandable transcripts,
+  findings, review reasons and record counts by verdict. Text is escaped. It
   needs no server and no JavaScript.
 - **Evaluation harness**: `evaluate` scores the rules against a labelled
   synthetic development set (per-rule precision/recall with 95% Wilson
@@ -146,7 +145,7 @@ java -jar target/voiceguard.jar evaluate
 | `verdicts.jsonl` | One verdict per call: outcome, findings with evidence, review reasons. |
 | `summary.json` | Counts of calls, duplicates, quarantined rows, outcomes and findings per rule, plus the audit head hash. |
 | `audit.jsonl` | Canonical verdict hashes linked in a SHA-256 chain. |
-| `report.html` | Self-contained report: transcripts, findings and counts. |
+| `report.html` | Self-contained report: per-record outcomes, transcripts, findings, review reasons and counts by verdict. |
 | `replay-diff.json` | Changed outcomes and findings between two policies (`replay`). |
 | `evaluation-report.json` | Per-rule metrics (`evaluate`). |
 
@@ -159,6 +158,12 @@ duplicates and 4 quarantined rows, and 26 verdicts: 6 `PASS`, 10 `REVIEW` and
 The hash chain detects edits, deletions, reordering and truncation relative to
 the summary metadata. It is not a signature. A party able to rewrite both the
 audit and summary files could recompute the chain.
+
+On the Windows laptop, both run paths were verified: `.\scripts\run.ps1` from
+a fresh clone took 3.843 s cached and 42.467 s with `-NoCache`; equivalent
+Makefile build, audit and report commands run individually in PowerShell took
+1.814 s, 1.685 s and 0.883 s. Each path produced 26 verdicts (6 `PASS`, 10
+`REVIEW`, 10 `FAIL`) and `report.html`; `verify` passed for 26 records.
 
 ## Testing
 
